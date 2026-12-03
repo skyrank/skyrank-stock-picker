@@ -1,0 +1,51 @@
+# Weekly refresh of the SkyRank Company Ratings dataset (data.json).
+#
+# Every Monday 14:00 UTC (9:00 AM ET) — and on demand via workflow_dispatch —
+# the pipeline re-pulls the S&P 500 + Nasdaq-100 constituents, fetches fresh
+# Yahoo data via yfinance, scores the 8 supported SkyRank v2 factors, and
+# commits the regenerated data.json back to main. The app (picker.html) loads
+# data.json at page load, so the next visitor sees the new snapshot. Only
+# data.json is committed; intermediate files stay in the runner's work/
+# directory and are discarded. A failed step aborts the run before anything
+# is committed, and build_data.py refuses to write data.json if fewer than
+# 480 stocks score.
+name: Refresh ratings data
+
+on:
+  schedule:
+    - cron: "0 14 * * 1"  # Mondays 14:00 UTC = 9:00 AM ET
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-ratings
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r scripts/requirements.txt
+
+      - name: Run refresh pipeline
+        run: python scripts/refresh.py --work work --data-out data.json
+
+      - name: Commit updated data.json
+        run: |
+          git config user.name "skyrank-refresh"
+          git config user.email "actions@users.noreply.github.com"
+          git add data.json
+          git diff --cached --quiet && echo "data.json unchanged — nothing to commit" || git commit -m "Refresh ratings data ($(date -u +%Y-%m-%d))"
+          git push
