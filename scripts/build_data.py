@@ -1,0 +1,249 @@
+"""Build the SkyRank Company Ratings dataset (data.json) for the app.
+
+Generalized from build_picker_data.py (Nov 13, 2026): the snapshot date and
+all input/output paths are parameters. Scores the same 8 of 17 v2 factors
+that are computable from the Yahoo pull, using the v2 anchors from
+score_v2.py verbatim:
+
+  peg, opMargin, netMarginChg, fwdRevGrowth, fcfMargin, fcfYield, mom12, ndEbitda
+NOT computable (arrive with a future refresh that stores estimate data):
+  roic, cashConversion, grossMarginChg, revGrowthAccel, epsRevNorm,
+  earnSurprise, estDispersion, intCoverage, mom12_1
+
+Guards follow score_v2.py: FCF factors N/A for banks, fcfYield also N/A for
+TSM, ndEbitda N/A for banks, opMargin N/A when totalRevenue is None
+(pre-revenue).
+
+Company descriptions: reused from the previous data.json (--prev) for
+symbols that already have one; fetched via yfinance (longBusinessSummary,
+truncated to ~600 chars) only for new symbols. This keeps the refresh from
+re-fetching 518 descriptions every week.
+
+Sanity guard: the run fails (exit 1, no output written) if fewer than 480
+stocks score, so a bad Yahoo day cannot publish a near-empty dataset.
+
+Usage:
+    python build_data.py --asof YYYY-MM-DD --raw work/raw.json \\
+        --nmc work/netmargin.json --list work/list.json \\
+        --prev data.json --out data.json
+"""
+import argparse
+import json
+import os
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+# v2 anchors, copied verbatim from score_v2.py (2026-11-20)
+ANCHORS = {
+    'peg':          [(0.5, 0), (1.0, 1), (2.0, 3), (3.0, 5)],
+    'opMargin':     [(0, 5), (15, 3), (25, 1.5), (40, 0)],
+    'netMarginChg': [(-10, 5), (-5, 4), (0, 2.5), (5, 1), (10, 0)],
+    'fwdRevGrowth': [(-10, 5), (0, 4), (10, 2.5), (20, 1), (30, 0)],
+    'fcfMargin':    [(0, 5), (10, 3), (20, 1.5), (30, 0)],
+    'fcfYield':     [(0, 5), (1, 4.5), (3, 3), (5, 1.5), (8, 0)],
+    'mom12':        [(-60, 5), (-30, 4.5), (0, 3), (30, 1.5), (60, 0)],
+    'ndEbitda':     [(0, 0), (1, 1.5), (2, 3), (3, 4), (4, 5)],
+}
+
+FACTOR_META = {
+    'opMargin':     {"label": "Operating margin", "pillar": "Quality", "units": "%",
+                     "def": "Operating income / revenue, trailing 12 months. Higher is better."},
+    'fcfMargin':    {"label": "Free cash flow margin", "pillar": "Quality", "units": "%",
+                     "def": "Free cash flow / revenue, trailing 12 months. Higher is better."},
+    'netMarginChg': {"label": "Net margin change (YoY)", "pillar": "Quality", "units": "pp",
+                     "def": "Net margin this quarter minus net margin a year ago, in percentage points."},
+    'fwdRevGrowth': {"label": "Forward revenue growth", "pillar": "Growth", "units": "%",
+                     "def": "Analysts' expected revenue growth for the coming year. Higher is better."},
+    'peg':          {"label": "PEG ratio", "pillar": "Valuation", "units": "x",
+                     "def": "Price/earnings divided by expected earnings growth. Lower is better."},
+    'fcfYield':     {"label": "Free cash flow yield", "pillar": "Valuation", "units": "%",
+                     "def": "Free cash flow / market value. Higher is better."},
+    'ndEbitda':     {"label": "Net debt / EBITDA", "pillar": "Balance sheet", "units": "x",
+                     "def": "(Total debt minus cash) / EBITDA. Lower is better."},
+    'mom12':        {"label": "12-month price momentum", "pillar": "Price momentum", "units": "%",
+                     "def": "Share price change over the last 12 months. Higher is better."},
+}
+
+PILLAR_WEIGHTS = {"Quality": 0.20, "Growth": 0.20, "Estimate momentum": 0.20,
+                  "Valuation": 0.15, "Balance sheet": 0.10, "Price momentum": 0.15}
+
+MIN_STOCKS = 480
+MAXLEN = 600
+
+
+def score(x, anchors):
+    if x is None:
+        return None
+    if x <= anchors[0][0]:
+        return anchors[0][1]
+    if x >= anchors[-1][0]:
+        return anchors[-1][1]
+    for (x0, y0), (x1, y1) in zip(anchors, anchors[1:]):
+        if x0 <= x <= x1:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return anchors[-1][1]
+
+
+def pct(d):
+    return None if d is None else d * 100
+
+
+def is_bank(industry):
+    return bool(industry) and "bank" in industry.lower()
+
+
+def fmt_date(iso):
+    y, m, d = iso.split("-")
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+              "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    return f"{months[int(m) - 1]} {int(d)}, {y}"
+
+
+def fetch_desc(sym):
+    try:
+        import yfinance as yf
+        desc = yf.Ticker(sym).info.get("longBusinessSummary")
+        if not desc:
+            return None
+        desc = " ".join(desc.split())
+        return desc[:MAXLEN].rsplit(" ", 1)[0] + "…" if len(desc) > MAXLEN else desc
+    except Exception as e:
+        print(f"  FAIL desc {sym}: {e}", flush=True)
+        return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--asof", required=True)
+    ap.add_argument("--raw", required=True)
+    ap.add_argument("--nmc", required=True)
+    ap.add_argument("--list", required=True)
+    ap.add_argument("--prev", default=None,
+                    help="previous data.json (descriptions are reused from it)")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--min-stocks", type=int, default=MIN_STOCKS,
+                    help=f"sanity floor on stocks kept (default {MIN_STOCKS}; "
+                         f"lower it only for small validation runs)")
+    args = ap.parse_args()
+
+    raw = json.load(open(args.raw))["values"]
+    nmc = json.load(open(args.nmc))["values"]
+    lst = json.load(open(args.list))
+    print(f"raw names: {len(raw)}", flush=True)
+
+    # sanity: mom12 units — v2 anchors are in percent (-60..60)
+    sample = {s: raw[s].get("mom12") for s in ("NVDA", "AAPL", "MSFT", "TSLA") if s in raw}
+    print("mom12 samples (expect percent-scale, e.g. tens):", sample, flush=True)
+
+    stocks, missing_industry = [], 0
+    for sym, r in raw.items():
+        if r.get("_error") or not r:
+            continue
+        bank = is_bank(r.get("industry"))
+        f = {}
+
+        def put(name, x, rnd=2):
+            y = score(x, ANCHORS[name])
+            if y is not None:
+                f[name] = {"raw": round(x, rnd), "score": round(y, 3)}
+
+        put("peg", r.get("pegRatio"))
+        put("opMargin", pct(r.get("opMargin")) if r.get("totalRevenue") is not None else None, 1)
+        put("netMarginChg", (nmc.get(sym) or {}).get("chg_pp"))
+        put("fwdRevGrowth", pct(r.get("fwdRevGrowth")), 1)
+        if not bank and r.get("fcf") is not None and r.get("totalRevenue"):
+            put("fcfMargin", r["fcf"] / r["totalRevenue"] * 100, 1)
+        if not bank and sym != "TSM" and r.get("fcf") is not None and r.get("marketCap"):
+            put("fcfYield", r["fcf"] / r["marketCap"] * 100)
+        put("mom12", r.get("mom12"), 1)
+        if not bank and r.get("ebitda") and r["ebitda"] > 0 \
+                and r.get("totalDebt") is not None and r.get("totalCash") is not None:
+            put("ndEbitda", (r["totalDebt"] - r["totalCash"]) / r["ebitda"])
+
+        if not r.get("industry"):
+            missing_industry += 1
+        # index membership from the universe list meta
+        src = (lst.get("meta", {}).get(sym) or {}).get("source", "")
+        if src == "SP500+NDX100":
+            indexes = ["SP500", "NDX100"]
+        elif src == "SP500":
+            indexes = ["SP500"]
+        elif src == "NDX100":
+            indexes = ["NDX100"]
+        else:
+            indexes = []
+        stocks.append({"sym": sym, "name": r.get("longName") or sym,
+                       "industry": r.get("industry") or "Unknown",
+                       "factors": f, "indexes": indexes})
+
+    print(f"stocks kept: {len(stocks)} (missing industry: {missing_industry})", flush=True)
+    for k in ANCHORS:
+        cov = sum(1 for s in stocks if k in s["factors"])
+        print(f"  coverage {k}: {cov}/{len(stocks)}", flush=True)
+
+    if len(stocks) < args.min_stocks:
+        print(f"ABORT: only {len(stocks)} stocks (minimum {args.min_stocks}) — "
+              f"not writing {args.out}", flush=True)
+        sys.exit(1)
+
+    # --- descriptions: reuse from previous data.json, fetch only new ones ---
+    prev_desc = {}
+    if args.prev and os.path.exists(args.prev):
+        prev = json.load(open(args.prev))
+        prev_desc = {s["sym"]: s.get("description")
+                     for s in prev.get("stocks", []) if s.get("description")}
+        print(f"reusing {len(prev_desc)} descriptions from {args.prev}", flush=True)
+    todo = [s["sym"] for s in stocks if not prev_desc.get(s["sym"])]
+    if todo:
+        print(f"fetching {len(todo)} new descriptions", flush=True)
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for sym, desc in zip(todo, ex.map(fetch_desc, todo)):
+                if desc:
+                    prev_desc[sym] = desc
+        print(f"descriptions now: "
+              f"{sum(1 for s in stocks if prev_desc.get(s['sym']))}/{len(stocks)}",
+              flush=True)
+    for s in stocks:
+        s["description"] = prev_desc.get(s["sym"])
+
+    n_overlap = lst.get("n_overlap")
+    date_str = fmt_date(args.asof)
+    data = {
+        "asof": args.asof,
+        "universe": f"S&P 500 + Nasdaq 100 ({len(stocks)} names, deduplicated)",
+        "method": "SkyRank v2 (US 7,536,333): each factor scored 0-5 by piecewise-linear "
+                  "anchors (0 = most attractive). Composite = average of the selected "
+                  "factors' scores — equal weight, or pillar-weighted (Quality 20 / Growth 20 / "
+                  "Estimate momentum 20 / Valuation 15 / Balance sheet 10 / Price momentum 15; "
+                  "a pillar's weight is split equally among its selected factors, then "
+                  "renormalized). Stocks missing a selected factor are scored on the selected "
+                  "factors they have, with the missing ones named. Letter grades: A 0-1, "
+                  "B >1-2, C >2-3, D >3-4, E >4-5.",
+        "factors_available": list(ANCHORS.keys()),
+        "factors_coming_next_version": ["roic", "cashConversion", "grossMarginChg",
+                                        "revGrowthAccel", "epsRevNorm", "earnSurprise",
+                                        "estDispersion", "intCoverage", "mom12_1"],
+        "factor_meta": FACTOR_META,
+        "pillar_weights": PILLAR_WEIGHTS,
+        "notes": [
+            f"Snapshot as of {date_str} — prices and fundamentals are as of the "
+            f"latest available close, not live.",
+            "PEG uses Yahoo's pegRatio as published on the snapshot date. Yahoo "
+            "redefined this field in late Nov 2026 ('5yr expected' -> 'current'), "
+            "so PEG values are not directly comparable with the Nov 13, 2026 snapshot.",
+            "FCF-based factors and net debt/EBITDA are not computed for banks (free cash flow "
+            "is not meaningful for them); FCF yield is also not computed for TSM.",
+            "Sector percentile ranks a stock's composite against peers in the same industry.",
+            f"Index membership (Nasdaq 100 / S&P 500) is as of the same {date_str} "
+            f"snapshot; {n_overlap} stocks are in both indexes.",
+        ],
+        "stocks": stocks,
+    }
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    json.dump(data, open(args.out, "w"), indent=1)
+    print(f"wrote {args.out} ({os.path.getsize(args.out)/1024:.0f} KB, "
+          f"{len(stocks)} stocks)", flush=True)
+
+
+if __name__ == "__main__":
+    main()
