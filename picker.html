@@ -37,6 +37,8 @@ header.top .sub strong{color:var(--ink)}
 .snapshot{display:inline-block;margin-top:10px;font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
   background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:5px 11px}
 .snapshot.ver{background:var(--surface2);color:var(--muted);border-color:var(--line);margin-left:6px}
+.disclaimer{font-size:12px;line-height:1.4;color:var(--muted);text-align:center;margin:12px 0 0}
+.disclaimer-bottom{margin-top:22px}
 section.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:16px;margin-top:16px}
 section.panel h2{font-size:16px;margin:0 0 4px;font-weight:750}
 section.panel .hint{color:var(--muted);font-size:13.5px;margin:0 0 12px}
@@ -181,6 +183,7 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
     it has &mdash; no penalty &mdash; and the results name what was excluded.</p>
     <span class="snapshot">Data as of Nov 13, 2026 &mdash; snapshot, not live prices</span><span class="snapshot ver">Version 1.2</span>
   </header>
+  <p class="disclaimer">For research and education only &mdash; not investment advice.</p>
 
   <form id="controls" novalidate>
   <section class="panel" aria-labelledby="what-h">
@@ -267,6 +270,7 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
       <summary>What the factors mean</summary>
       <div class="defs" id="defs"></div>
     </details>
+    <p class="disclaimer disclaimer-bottom">For research and education only &mdash; not investment advice.</p>
   </footer>
 </div>
 
