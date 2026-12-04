@@ -426,30 +426,33 @@ function strengthWord(s){
   return "very weak";
 }
 /* Top three inputs by factor score (0 = most attractive) among the factors
-   this ranking actually used, plus the weakest one as the drag. */
+   this ranking actually used. A/B ratings show the three strongest;
+   C/D/E ratings show the three weakest, since those are what dragged
+   the rating down. */
 function whyData(r){
   var scored = r.used.map(function(f){
     var d = r.factors[f];
     return { f:f, score:d.score, raw:d.raw };
   }).filter(function(x){ return typeof x.score==="number"; });
   scored.sort(function(a,b){ return a.score-b.score; });
-  return { top:scored.slice(0,3), worst:scored.length?scored[scored.length-1]:null, n:scored.length };
+  return { best:scored.slice(0,3), worst:scored.slice(-3).reverse(), n:scored.length };
 }
-function whySentence(r){
+function whyDrivers(r){
   var w = whyData(r);
   var letter = grade(r.composite);
-  if(!w.top.length) return "No factor data is available for "+r.sym+" on the selected factors, so there is nothing to explain this rating.";
-  var names = w.top.map(function(x){ return META[x.f].label; });
-  var avg = w.top.reduce(function(a,x){ return a+x.score; },0)/w.top.length;
+  var weak = (letter==="C"||letter==="D"||letter==="E");
+  return { list: weak ? w.worst : w.best, weak: weak, n: w.n, letter: letter };
+}
+function whySentence(r){
+  var d = whyDrivers(r);
+  if(!d.list.length) return "No factor data is available for "+r.sym+" on the selected factors, so there is nothing to explain this rating.";
+  var names = d.list.map(function(x){ return META[x.f].label; });
+  var avg = d.list.reduce(function(a,x){ return a+x.score; },0)/d.list.length;
   var word = strengthWord(avg);
   var list = names.length===1 ? names[0]
     : names.length===2 ? names[0]+" and "+names[1]
     : names[0]+", "+names[1]+" and "+names[2];
-  var s = "The "+list+" "+(names.length===1?"is":"are")+" "+word+" for "+r.sym+", among other fundamentals leading to its "+letter+" rating.";
-  if((letter==="C"||letter==="D"||letter==="E") && w.worst && w.worst.score>=3 && w.top.indexOf(w.worst)<0){
-    s += " It is held back by a weak "+META[w.worst.f].label+".";
-  }
-  return s;
+  return "The "+list+" "+(names.length===1?"is":"are")+" "+word+" for "+r.sym+", among other fundamentals leading to its "+d.letter+" rating.";
 }
 var LAST_ROWS = [];
 var whyReturnFocus = null;
@@ -457,14 +460,14 @@ function openWhy(sym){
   var row = null;
   LAST_ROWS.forEach(function(r){ if(r.sym===sym) row = r; });
   if(!row) return;
-  var w = whyData(row);
+  var d = whyDrivers(row);
   $("why-ticker").textContent = row.sym+" \u00B7 "+grade(row.composite)+" rating \u00B7 composite "+row.composite.toFixed(3);
   $("why-name").textContent = "Why "+row.name+" rates "+grade(row.composite);
   $("why-body").textContent = whySentence(row);
-  $("why-rows").innerHTML = w.top.map(function(x){
+  $("why-rows").innerHTML = d.list.map(function(x){
     return '<div class="frow"><span class="flab">'+esc(META[x.f].label)+'</span><span><span class="mono" style="color:'+scoreColor(x.score)+';font-weight:700">'+x.score.toFixed(2)+'</span> <span class="mono" style="color:var(--muted)">'+esc(fmtRaw(x.f,x.raw))+'</span></span></div>';
   }).join("");
-  $("why-source").textContent = "Top "+w.top.length+" of the "+w.n+" factor"+(w.n===1?"":"s")+" this ranking used, by factor score (0 = most attractive). Snapshot data as of "+fmtAsOf(DATA.asof)+".";
+  $("why-source").textContent = (d.weak?"Weakest ":"Top ")+d.list.length+" of the "+d.n+" factor"+(d.n===1?"":"s")+" this ranking used, by factor score (0 = most attractive). Snapshot data as of "+fmtAsOf(DATA.asof)+".";
   whyReturnFocus = document.activeElement;
   $("why-modal").hidden = false;
   $("why-close").focus();
