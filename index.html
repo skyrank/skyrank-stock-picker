@@ -36,7 +36,7 @@
   <p class="note" style="margin-top:-14px">For research and education only — not investment advice.</p>
 
   <div class="card" id="gate">
-    <form id="access-form" action="https://docs.google.com/forms/d/e/1FAIpQLSd1n80PwLdPD80fgPxiZie9O4WmLavH2g7uB1IPQPn0vkvLPA/formResponse" method="post" target="hidden_iframe">
+    <form id="access-form" action="https://docs.google.com/forms/d/e/1FAIpQLSd1n80PwLdPD80fgPxiZie9O4WmLavH2g7uB1IPQPn0vkvLPA/formResponse" method="post">
       <label for="fname">Full name</label>
       <input type="text" id="fname" name="entry.1485997637" required autocomplete="name" placeholder="Jane Smith" />
       <label for="femail">Email address</label>
@@ -44,7 +44,6 @@
       <button type="submit">Get access</button>
     </form>
     <p class="note">Enter your name and email to get access. We&rsquo;ll use them to share updates about the ratings — nothing else.</p>
-    <iframe name="hidden_iframe" style="display:none"></iframe>
   </div>
 
   <div class="card done" id="registered">
@@ -63,15 +62,7 @@
   var gate = document.getElementById('gate');
   var reg = document.getElementById('registered');
   var form = document.getElementById('access-form');
-  var frame = document.querySelector('iframe[name="hidden_iframe"]');
   var btn = form.querySelector('button[type="submit"]');
-  var submitted = false;
-  var done = false;
-  function go(){
-    if (done) return;
-    done = true;
-    window.location.href = './picker.html';
-  }
   function showRegistered(){
     gate.style.display = 'none';
     reg.style.display = 'block';
@@ -79,23 +70,26 @@
   try {
     if (localStorage.getItem('skyrank_access')) { showRegistered(); }
   } catch (e) {}
-  // Redirect only after Google confirms the form post: the hidden iframe
-  // fires load when the formResponse reply arrives. The old 900ms redirect
-  // raced the post and silently dropped submissions. Fallback after 10s
-  // in case the reply is slow or the event is missed.
-  if (frame) {
-    frame.addEventListener('load', function(){ if (submitted) go(); });
-  }
-  form.addEventListener('submit', function(){
+  // Submit straight to the Google Form with fetch() and redirect once the
+  // request settles. The old hidden-iframe post silently dropped
+  // submissions in some browsers, so it is gone.
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
     var name = document.getElementById('fname').value.trim();
     var email = document.getElementById('femail').value.trim();
     if (!name || email.indexOf('@') === -1) { return; }
-    submitted = true;
+    if (!window.fetch) { form.submit(); return; }
     if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
     try {
       localStorage.setItem('skyrank_access', JSON.stringify({name: name, email: email, ts: Date.now()}));
     } catch (e) {}
-    setTimeout(go, 10000);
+    var params = new URLSearchParams();
+    params.append('entry.1485997637', name);
+    params.append('entry.1311279934', email);
+    var done = false;
+    function go(){ if (!done) { done = true; window.location.href = './picker.html'; } }
+    var send = fetch(form.action, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: params});
+    Promise.race([send.then(function(){}, function(){}), new Promise(function(res){ setTimeout(res, 8000); })]).then(go);
   });
 })();
 </script>
