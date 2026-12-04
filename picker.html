@@ -133,6 +133,11 @@ td.num,th.num{text-align:right}
 .modal .msource{color:var(--muted);font-size:12.5px;margin:14px 0 0}
 .modal-close{position:absolute;top:10px;right:10px;width:44px;height:44px;min-height:44px;padding:0;border-radius:10px;
   font-size:22px;line-height:1;font-weight:700;display:flex;align-items:center;justify-content:center}
+/* why-rating popup rows */
+.whyrows{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}
+.whyrows .frow{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed var(--line);padding:7px 0;font-size:14.5px}
+.whyrows .frow:last-child{border-bottom:0}
+.whyrows .flab{color:var(--muted)}
 /* cards (mobile) */
 .cards{display:none}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:14px;margin-bottom:10px}
@@ -181,7 +186,7 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
     <strong>Rank</strong>. Every factor is scored <strong>0&ndash;5, where 0 is most attractive</strong>, using the SkyRank v2
     absolute-rating method (US Pat. 7,536,333). If a stock is missing a selected factor, it is scored on the factors
     it has &mdash; no penalty &mdash; and the results name what was excluded.</p>
-    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.2</span>
+    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.3</span>
   </header>
   <p class="disclaimer">For research and education only &mdash; not investment advice.</p>
 
@@ -282,6 +287,17 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
     <p class="mindustry" id="desc-industry"></p>
     <p class="mbody" id="desc-body"></p>
     <p class="msource">Company description from Yahoo Finance&rsquo;s company profile.</p>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="why-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="why-name">
+    <button type="button" class="modal-close" id="why-close" aria-label="Close">&times;</button>
+    <div class="mticker mono" id="why-ticker"></div>
+    <h2 id="why-name"></h2>
+    <p class="mbody" id="why-body"></p>
+    <div class="whyrows" id="why-rows"></div>
+    <p class="msource" id="why-source"></p>
   </div>
 </div>
 
@@ -400,6 +416,75 @@ $("desc-modal").addEventListener("click", function(e){ if(e.target===$("desc-mod
 document.addEventListener("keydown", function(e){
   if(e.key==="Escape" && !$("desc-modal").hidden) closeDesc();
 });
+
+/* ---------- why-this-rating popup ---------- */
+function strengthWord(s){
+  if(s<1) return "extremely strong";
+  if(s<2) return "strong";
+  if(s<3) return "solid";
+  if(s<4) return "weak";
+  return "very weak";
+}
+/* Top three inputs by factor score (0 = most attractive) among the factors
+   this ranking actually used, plus the weakest one as the drag. */
+function whyData(r){
+  var scored = r.used.map(function(f){
+    var d = r.factors[f];
+    return { f:f, score:d.score, raw:d.raw };
+  }).filter(function(x){ return typeof x.score==="number"; });
+  scored.sort(function(a,b){ return a.score-b.score; });
+  return { top:scored.slice(0,3), worst:scored.length?scored[scored.length-1]:null, n:scored.length };
+}
+function whySentence(r){
+  var w = whyData(r);
+  var letter = grade(r.composite);
+  if(!w.top.length) return "No factor data is available for "+r.sym+" on the selected factors, so there is nothing to explain this rating.";
+  var names = w.top.map(function(x){ return META[x.f].label; });
+  var avg = w.top.reduce(function(a,x){ return a+x.score; },0)/w.top.length;
+  var word = strengthWord(avg);
+  var list = names.length===1 ? names[0]
+    : names.length===2 ? names[0]+" and "+names[1]
+    : names[0]+", "+names[1]+" and "+names[2];
+  var s = "The "+list+" "+(names.length===1?"is":"are")+" "+word+" for "+r.sym+", among other fundamentals leading to its "+letter+" rating.";
+  if((letter==="C"||letter==="D"||letter==="E") && w.worst && w.worst.score>=3 && w.top.indexOf(w.worst)<0){
+    s += " It is held back by a weak "+META[w.worst.f].label+".";
+  }
+  return s;
+}
+var LAST_ROWS = [];
+var whyReturnFocus = null;
+function openWhy(sym){
+  var row = null;
+  LAST_ROWS.forEach(function(r){ if(r.sym===sym) row = r; });
+  if(!row) return;
+  var w = whyData(row);
+  $("why-ticker").textContent = row.sym+" \u00B7 "+grade(row.composite)+" rating \u00B7 composite "+row.composite.toFixed(3);
+  $("why-name").textContent = "Why "+row.name+" rates "+grade(row.composite);
+  $("why-body").textContent = whySentence(row);
+  $("why-rows").innerHTML = w.top.map(function(x){
+    return '<div class="frow"><span class="flab">'+esc(META[x.f].label)+'</span><span><span class="mono" style="color:'+scoreColor(x.score)+';font-weight:700">'+x.score.toFixed(2)+'</span> <span class="mono" style="color:var(--muted)">'+esc(fmtRaw(x.f,x.raw))+'</span></span></div>';
+  }).join("");
+  $("why-source").textContent = "Top "+w.top.length+" of the "+w.n+" factor"+(w.n===1?"":"s")+" this ranking used, by factor score (0 = most attractive). Snapshot data as of "+fmtAsOf(DATA.asof)+".";
+  whyReturnFocus = document.activeElement;
+  $("why-modal").hidden = false;
+  $("why-close").focus();
+}
+function closeWhy(){
+  $("why-modal").hidden = true;
+  if(whyReturnFocus && whyReturnFocus.focus) whyReturnFocus.focus();
+}
+document.addEventListener("click", function(e){
+  var b = e.target.closest ? e.target.closest("[data-why]") : null;
+  if(b){ openWhy(b.getAttribute("data-why")); }
+});
+$("why-close").addEventListener("click", closeWhy);
+$("why-modal").addEventListener("click", function(e){ if(e.target===$("why-modal")) closeWhy(); });
+document.addEventListener("keydown", function(e){
+  if(e.key==="Escape" && !$("why-modal").hidden) closeWhy();
+});
+function whyLink(r){
+  return '<button type="button" class="desc-link" data-why="'+esc(r.sym)+'">Why</button>';
+}
 function factorSummary(sel){
   return sel.map(function(f){return esc(META[f].label);}).join(", ");
 }
@@ -448,6 +533,7 @@ function resolveStock(q){
 
 function renderSingle(stock, others, sel){
   var rows = compute(DATA.stocks, sel);
+  LAST_ROWS = rows;
   var row = null;
   rows.forEach(function(r){ if(r.sym===stock.sym) row = r; });
   if(!row){
@@ -481,7 +567,8 @@ function renderSingle(stock, others, sel){
       '<div style="margin-top:8px">'+idxChips(row)+'</div></div>'+
       '<div style="text-align:right"><div class="comp mono" style="font-size:30px">'+row.composite.toFixed(3)+'</div>'+
       '<span class="grade g'+grade(row.composite)+'">'+grade(row.composite)+'</span>'+
-      '<div class="scorebar" style="min-width:110px"><i style="width:'+Math.round(row.composite/5*100)+'%;background:'+scoreColor(row.composite)+'"></i></div></div></div>'+
+      '<div class="scorebar" style="min-width:110px"><i style="width:'+Math.round(row.composite/5*100)+'%;background:'+scoreColor(row.composite)+'"></i></div>'+
+      '<div style="margin-top:6px">'+whyLink(row)+'</div></div></div>'+
     '<div class="statgrid">'+
       '<div class="stat"><div class="sv mono">#'+row.rank+' of '+rows.length+'</div><div class="sl">Overall rank</div></div>'+
       idxStats+
@@ -496,6 +583,7 @@ function renderSingle(stock, others, sel){
 /* ---------- index ranking ---------- */
 function renderUniverse(poolDesc, pool, sel){
   var rows = compute(pool, sel);
+  LAST_ROWS = rows;
   var shown = rows.slice(0, Math.min(showTop, rows.length));
   $("summary").innerHTML =
     '<span class="big">'+rows.length+' stocks ranked</span>'+
@@ -519,7 +607,7 @@ function renderUniverse(poolDesc, pool, sel){
       '<td>'+idxChips(r)+'</td>'+
       '<td class="num"><span class="comp mono">'+r.composite.toFixed(3)+'</span>'+
         '<span class="scorebar"><i style="width:'+Math.round(r.composite/5*100)+'%;background:'+scoreColor(r.composite)+'"></i></span></td>'+
-      '<td><span class="grade g'+grade(r.composite)+'">'+grade(r.composite)+'</span></td>'+
+      '<td><span class="grade g'+grade(r.composite)+'">'+grade(r.composite)+'</span><br>'+whyLink(r)+'</td>'+
       '<td class="num pct mono">'+(r.pct===null?"\u2014":ordinal(r.pct))+'</td>'+
       sel.map(function(f){ return '<td class="num">'+factorCell(r,f)+'</td>'; }).join("")+
       '<td class="excl">'+exclText(r)+'</td></tr>';
@@ -539,6 +627,7 @@ function renderUniverse(poolDesc, pool, sel){
       '<div style="margin-top:6px">'+idxChips(r)+'</div></div>'+
       '<div style="text-align:right"><div class="comp mono" style="font-size:22px">'+r.composite.toFixed(3)+'</div>'+
       '<span class="grade g'+grade(r.composite)+'">'+grade(r.composite)+'</span>'+
+      '<div style="margin-top:4px">'+whyLink(r)+'</div>'+
       '<div class="industry" style="margin-top:5px">Industry %ile: <strong class="mono">'+(r.pct===null?"\u2014":ordinal(r.pct))+'</strong></div></div></div>'+
       '<div class="fgrid">'+fg+'</div>'+
       '<div class="meta">'+exclText(r)+'</div></div>';
