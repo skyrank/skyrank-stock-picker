@@ -63,6 +63,15 @@
   var gate = document.getElementById('gate');
   var reg = document.getElementById('registered');
   var form = document.getElementById('access-form');
+  var frame = document.querySelector('iframe[name="hidden_iframe"]');
+  var btn = form.querySelector('button[type="submit"]');
+  var submitted = false;
+  var done = false;
+  function go(){
+    if (done) return;
+    done = true;
+    window.location.href = './picker.html';
+  }
   function showRegistered(){
     gate.style.display = 'none';
     reg.style.display = 'block';
@@ -70,14 +79,23 @@
   try {
     if (localStorage.getItem('skyrank_access')) { showRegistered(); }
   } catch (e) {}
+  // Redirect only after Google confirms the form post: the hidden iframe
+  // fires load when the formResponse reply arrives. The old 900ms redirect
+  // raced the post and silently dropped submissions. Fallback after 10s
+  // in case the reply is slow or the event is missed.
+  if (frame) {
+    frame.addEventListener('load', function(){ if (submitted) go(); });
+  }
   form.addEventListener('submit', function(){
     var name = document.getElementById('fname').value.trim();
     var email = document.getElementById('femail').value.trim();
     if (!name || email.indexOf('@') === -1) { return; }
+    submitted = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
     try {
       localStorage.setItem('skyrank_access', JSON.stringify({name: name, email: email, ts: Date.now()}));
     } catch (e) {}
-    setTimeout(function(){ window.location.href = './picker.html'; }, 900);
+    setTimeout(go, 10000);
   });
 })();
 </script>
