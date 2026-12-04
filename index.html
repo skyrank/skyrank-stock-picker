@@ -13,12 +13,6 @@
   .brand{font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 10px}
   .sub{font-size:17px;color:var(--muted);margin:0 0 24px}
   .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:24px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
-  label{display:block;font-weight:700;font-size:14px;margin:14px 0 6px}
-  label:first-child{margin-top:0}
-  input[type=text],input[type=email]{width:100%;padding:12px 14px;font-size:16px;border:1px solid #c9c9c9;border-radius:8px;background:#fff;color:var(--ink)}
-  input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
-  button{display:block;width:100%;margin-top:20px;padding:13px;font-size:16px;font-weight:700;color:#fff;background:var(--accent);border:0;border-radius:8px;cursor:pointer}
-  button:hover{background:#094d8f}
   .note{font-size:13px;color:var(--muted);margin:14px 0 0}
   .fine{font-size:12.5px;color:var(--muted);margin-top:24px}
   .fine p{margin:6px 0}
@@ -26,6 +20,9 @@
   .done h2{font-size:22px;margin:0 0 8px}
   .done p{color:var(--muted);margin:0 0 18px}
   .done a{display:inline-block;padding:12px 28px;font-size:16px;font-weight:700;color:#fff;background:var(--accent);border-radius:8px;text-decoration:none}
+  iframe.form-embed{display:block;width:100%;height:620px;border:0;margin:0}
+  button.continue{display:block;width:100%;margin-top:20px;padding:13px;font-size:16px;font-weight:700;color:#fff;background:var(--accent);border:0;border-radius:8px;cursor:pointer}
+  button.continue:hover{background:#094d8f}
 </style>
 </head>
 <body>
@@ -36,14 +33,9 @@
   <p class="note" style="margin-top:-14px">For research and education only — not investment advice.</p>
 
   <div class="card" id="gate">
-    <form id="access-form" action="https://docs.google.com/forms/d/e/1FAIpQLSd1n80PwLdPD80fgPxiZie9O4WmLavH2g7uB1IPQPn0vkvLPA/formResponse" method="post">
-      <label for="fname">Full name</label>
-      <input type="text" id="fname" name="entry.1485997637" required autocomplete="name" placeholder="Jane Smith" />
-      <label for="femail">Email address</label>
-      <input type="email" id="femail" name="entry.1311279934" required autocomplete="email" placeholder="jane@example.com" />
-      <button type="submit">Get access</button>
-    </form>
-    <p class="note">Enter your name and email to get access. We&rsquo;ll use them to share updates about the ratings — nothing else.</p>
+    <iframe class="form-embed" src="https://docs.google.com/forms/d/e/1FAIpQLSd1n80PwLdPD80fgPxiZie9O4WmLavH2g7uB1IPQPn0vkvLPA/viewform?embedded=true" title="Request access — name and email" loading="lazy">Loading…</iframe>
+    <button class="continue" id="continue-btn" type="button">I&rsquo;ve submitted — continue to the ratings</button>
+    <p class="note">Enter your name and email in the form above, hit Submit, then tap Continue. We&rsquo;ll use them to share updates about the ratings — nothing else.</p>
   </div>
 
   <div class="card done" id="registered">
@@ -59,10 +51,16 @@
 </div>
 <script>
 (function(){
+  // ?reset=1 clears the saved access key (handy for testing the gate).
+  try {
+    if (new URLSearchParams(window.location.search).get('reset') === '1') {
+      localStorage.removeItem('skyrank_access');
+      window.location.replace('./');
+      return;
+    }
+  } catch (e) {}
   var gate = document.getElementById('gate');
   var reg = document.getElementById('registered');
-  var form = document.getElementById('access-form');
-  var btn = form.querySelector('button[type="submit"]');
   function showRegistered(){
     gate.style.display = 'none';
     reg.style.display = 'block';
@@ -70,26 +68,11 @@
   try {
     if (localStorage.getItem('skyrank_access')) { showRegistered(); }
   } catch (e) {}
-  // Submit straight to the Google Form with fetch() and redirect once the
-  // request settles. The old hidden-iframe post silently dropped
-  // submissions in some browsers, so it is gone.
-  form.addEventListener('submit', function(e){
-    e.preventDefault();
-    var name = document.getElementById('fname').value.trim();
-    var email = document.getElementById('femail').value.trim();
-    if (!name || email.indexOf('@') === -1) { return; }
-    if (!window.fetch) { form.submit(); return; }
-    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  document.getElementById('continue-btn').addEventListener('click', function(){
     try {
-      localStorage.setItem('skyrank_access', JSON.stringify({name: name, email: email, ts: Date.now()}));
+      localStorage.setItem('skyrank_access', JSON.stringify({ts: Date.now()}));
     } catch (e) {}
-    var params = new URLSearchParams();
-    params.append('entry.1485997637', name);
-    params.append('entry.1311279934', email);
-    var done = false;
-    function go(){ if (!done) { done = true; window.location.href = './picker.html'; } }
-    var send = fetch(form.action, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: params});
-    Promise.race([send.then(function(){}, function(){}), new Promise(function(res){ setTimeout(res, 8000); })]).then(go);
+    window.location.href = './picker.html';
   });
 })();
 </script>
