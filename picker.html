@@ -690,6 +690,7 @@ function renderUniverse(poolDesc, pool, sel){
       '<div class="meta">'+exclText(r)+'</div></div>';
   }).join("");
   $("results").innerHTML =
+    '<div class="dlbar"><button type="button" data-download="1">Download these results (.csv)</button><span class="hint">Downloads the '+shown.length+' rows below, as a spreadsheet that opens in Excel.</span></div>'+
     '<div class="table-wrap"><table><thead>'+th+'</thead><tbody>'+tb+'</tbody></table></div>'+
     '<div class="cards">'+cards+'</div>'+
     (rows.length>shown.length ? '<p style="margin-top:10px;color:var(--muted);font-size:13.5px">Showing the top '+shown.length+' of '+rows.length+'. Raise \u201CShow the top\u201D in step 3 and press Rank to see more.</p>' : '')+
