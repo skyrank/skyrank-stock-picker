@@ -1,14 +1,14 @@
 # Weekly refresh of the SkyRank Company Ratings dataset (data.json).
 #
 # Every Monday 14:00 UTC (9:00 AM ET) — and on demand via workflow_dispatch —
-# the pipeline re-pulls the S&P 500 + Nasdaq-100 constituents, fetches fresh
-# Yahoo data via yfinance, scores the 8 supported SkyRank v2 factors, and
-# commits the regenerated data.json back to main. The app (picker.html) loads
-# data.json at page load, so the next visitor sees the new snapshot. Only
-# data.json is committed; intermediate files stay in the runner's work/
-# directory and are discarded. A failed step aborts the run before anything
-# is committed, and build_data.py refuses to write data.json if fewer than
-# 480 stocks score.
+# the pipeline re-pulls the S&P 500 + Nasdaq-100 + Russell 1000 constituents,
+# fetches fresh Yahoo data via yfinance, scores the 8 supported SkyRank v2
+# factors, and commits the regenerated data.json back to main. The app
+# (picker.html) loads data.json at page load, so the next visitor sees the
+# new snapshot. Only data.json is committed; intermediate files stay in the
+# runner's work/ directory and are discarded. A failed step aborts the run
+# before anything is committed, and build_data.py refuses to write data.json
+# if fewer than 80% of the universe scores.
 name: Refresh ratings data
 
 on:
