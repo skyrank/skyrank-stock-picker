@@ -19,8 +19,9 @@ symbols that already have one; fetched via yfinance (longBusinessSummary,
 truncated to ~600 chars) only for new symbols. This keeps the refresh from
 re-fetching 518 descriptions every week.
 
-Sanity guard: the run fails (exit 1, no output written) if fewer than 480
-stocks score, so a bad Yahoo day cannot publish a near-empty dataset.
+Sanity guard: the run fails (exit 1, no output written) if fewer than 80%
+of the universe scores, so a bad Yahoo day cannot publish a near-empty
+dataset. (--min-stocks overrides the floor, for small validation runs.)
 
 Usage:
     python build_data.py --asof YYYY-MM-DD --raw work/raw.json \\
@@ -55,7 +56,7 @@ FACTOR_META = {
     'fwdRevGrowth': {"label": "Forward revenue growth", "pillar": "Growth", "units": "%",
                      "def": "Analysts' expected revenue growth for the coming year. Higher is better."},
     'peg':          {"label": "PEG ratio", "pillar": "Valuation", "units": "x",
-                     "def": "Price/earnings divided by expected earnings growth. Lower is better."},
+                     "def": "Trailing price/earnings divided by trailing earnings growth (Yahoo trailing PEG). Lower is better."},
     'fcfYield':     {"label": "Free cash flow yield", "pillar": "Valuation", "units": "%",
                      "def": "Free cash flow / market value. Higher is better."},
     'ndEbitda':     {"label": "Net debt / EBITDA", "pillar": "Balance sheet", "units": "x",
@@ -67,7 +68,7 @@ FACTOR_META = {
 PILLAR_WEIGHTS = {"Quality": 0.20, "Growth": 0.20, "Estimate momentum": 0.20,
                   "Valuation": 0.15, "Balance sheet": 0.10, "Price momentum": 0.15}
 
-MIN_STOCKS = 480
+MIN_FRACTION = 0.80
 MAXLEN = 600
 
 
@@ -121,9 +122,9 @@ def main():
     ap.add_argument("--prev", default=None,
                     help="previous data.json (descriptions are reused from it)")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--min-stocks", type=int, default=MIN_STOCKS,
-                    help=f"sanity floor on stocks kept (default {MIN_STOCKS}; "
-                         f"lower it only for small validation runs)")
+    ap.add_argument("--min-stocks", type=int, default=None,
+                    help="override the 80%-of-universe sanity floor "
+                         "(validation only)")
     args = ap.parse_args()
 
     raw = json.load(open(args.raw))["values"]
@@ -147,7 +148,7 @@ def main():
             if y is not None:
                 f[name] = {"raw": round(x, rnd), "score": round(y, 3)}
 
-        put("peg", r.get("pegRatio"))
+        put("peg", r.get("trailingPegRatio"))
         put("opMargin", pct(r.get("opMargin")) if r.get("totalRevenue") is not None else None, 1)
         put("netMarginChg", (nmc.get(sym) or {}).get("chg_pp"))
         put("fwdRevGrowth", pct(r.get("fwdRevGrowth")), 1)
@@ -162,16 +163,12 @@ def main():
 
         if not r.get("industry"):
             missing_industry += 1
-        # index membership from the universe list meta
-        src = (lst.get("meta", {}).get(sym) or {}).get("source", "")
-        if src == "SP500+NDX100":
-            indexes = ["SP500", "NDX100"]
-        elif src == "SP500":
-            indexes = ["SP500"]
-        elif src == "NDX100":
-            indexes = ["NDX100"]
-        else:
-            indexes = []
+        # index membership from the universe list meta (indexes list;
+        # falls back to parsing the legacy "+"-joined source string)
+        m = lst.get("meta", {}).get(sym) or {}
+        indexes = list(m.get("indexes") or [])
+        if not indexes and m.get("source"):
+            indexes = [p for p in m["source"].split("+") if p]
         stocks.append({"sym": sym, "name": r.get("longName") or sym,
                        "industry": r.get("industry") or "Unknown",
                        "factors": f, "indexes": indexes})
@@ -181,8 +178,14 @@ def main():
         cov = sum(1 for s in stocks if k in s["factors"])
         print(f"  coverage {k}: {cov}/{len(stocks)}", flush=True)
 
-    if len(stocks) < args.min_stocks:
-        print(f"ABORT: only {len(stocks)} stocks (minimum {args.min_stocks}) — "
+    # sanity floor: 80% of the universe must score (an absolute 480 made
+    # sense for 518 names, not for ~1,000); --min-stocks overrides it
+    n_universe = len(lst.get("symbols", [])) or len(stocks)
+    floor = args.min_stocks if args.min_stocks is not None \
+        else int(MIN_FRACTION * n_universe)
+    if len(stocks) < floor:
+        print(f"ABORT: only {len(stocks)} stocks (minimum {floor}, "
+              f"{int(MIN_FRACTION * 100)}% of {n_universe}-name universe) — "
               f"not writing {args.out}", flush=True)
         sys.exit(1)
 
@@ -207,10 +210,13 @@ def main():
         s["description"] = prev_desc.get(s["sym"])
 
     n_overlap = lst.get("n_overlap")
+    n_r1000 = lst.get("n_r1000")
+    n_r1000_only = lst.get("n_r1000_only")
     date_str = fmt_date(args.asof)
     data = {
         "asof": args.asof,
-        "universe": f"S&P 500 + Nasdaq 100 ({len(stocks)} names, deduplicated)",
+        "universe": f"S&P 500 + Nasdaq 100 + Russell 1000 "
+                    f"({len(stocks)} names, deduplicated)",
         "method": "SkyRank v2 (US 7,536,333): each factor scored 0-5 by piecewise-linear "
                   "anchors (0 = most attractive). Composite = average of the selected "
                   "factors' scores — equal weight, or pillar-weighted (Quality 20 / Growth 20 / "
@@ -228,14 +234,16 @@ def main():
         "notes": [
             f"Snapshot as of {date_str} — prices and fundamentals are as of the "
             f"latest available close, not live.",
-            "PEG uses Yahoo's pegRatio as published on the snapshot date. Yahoo "
-            "redefined this field in late Nov 2026 ('5yr expected' -> 'current'), "
-            "so PEG values are not directly comparable with the Nov 13, 2026 snapshot.",
+            "PEG is Yahoo's trailing PEG (trailing P/E divided by trailing "
+            "earnings growth) — the same series the PEG Ratio Tracker "
+            "switched to on Dec 1, 2026, after Yahoo redefined pegRatio. "
+            "It is continuous with the Nov 13, 2026 snapshot's PEG values.",
             "FCF-based factors and net debt/EBITDA are not computed for banks (free cash flow "
             "is not meaningful for them); FCF yield is also not computed for TSM.",
             "Sector percentile ranks a stock's composite against peers in the same industry.",
-            f"Index membership (Nasdaq 100 / S&P 500) is as of the same {date_str} "
-            f"snapshot; {n_overlap} stocks are in both indexes.",
+            f"Index membership (S&P 500 / Nasdaq 100 / Russell 1000) is as of the same "
+            f"{date_str} snapshot; {n_overlap} stocks are in both the S&P 500 and "
+            f"the Nasdaq 100, and {n_r1000_only} are in the Russell 1000 only.",
         ],
         "stocks": stocks,
     }
