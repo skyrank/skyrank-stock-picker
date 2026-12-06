@@ -89,6 +89,9 @@ button:disabled:hover{border-color:var(--line)}
 .summary{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:baseline;margin:18px 2px 10px;font-size:14px;color:var(--muted)}
 .summary strong{color:var(--ink)}
 .summary .big{font-size:17px;color:var(--ink);font-weight:750}
+/* download results */
+.dlbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:14px 2px 0}
+.dlbar .hint{color:var(--muted);font-size:13.5px;margin:0}
 /* table */
 .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--shadow)}
 table{border-collapse:collapse;width:100%;min-width:760px;font-size:14px}
@@ -186,7 +189,7 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
     <strong>Rank</strong>. Every factor is scored <strong>0&ndash;5, where 0 is most attractive</strong>, using the SkyRank v2
     absolute-rating method (US Pat. 7,536,333). If a stock is missing a selected factor, it is scored on the factors
     it has &mdash; no penalty &mdash; and the results name what was excluded.</p>
-    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.3</span>
+    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.4</span>
   </header>
   <p class="disclaimer">For research and education only &mdash; not investment advice.</p>
 
@@ -455,6 +458,8 @@ function whySentence(r){
   return "The "+list+" "+(names.length===1?"is":"are")+" "+word+" for "+r.sym+", among other fundamentals leading to its "+d.letter+" rating.";
 }
 var LAST_ROWS = [];
+var LAST_SHOWN = [];   /* rows currently on screen, for the CSV download */
+var LAST_SEL = [];
 var whyReturnFocus = null;
 function openWhy(sym){
   var row = null;
@@ -488,12 +493,56 @@ document.addEventListener("keydown", function(e){
 function whyLink(r){
   return '<button type="button" class="desc-link" data-why="'+esc(r.sym)+'">Why</button>';
 }
+
+/* ---------- download the shown results as CSV (opens in Excel) ---------- */
+function csvCell(v){
+  if(v===null || v===undefined) return "";
+  var s = String(v);
+  if(/[",\n\r]/.test(s)) return '"'+s.replace(/"/g,'""')+'"';
+  return s;
+}
+function buildCsv(rows, sel){
+  var head = ["Rank","Ticker","Company","Industry","Index","Composite","Grade","Industry percentile"];
+  sel.forEach(function(f){ head.push(META[f].label+" (score)"); head.push(META[f].label+" (value)"); });
+  head.push("Excluded factors (no data)");
+  var lines = [head.map(csvCell).join(",")];
+  rows.forEach(function(r){
+    var row = [r.rank, r.sym, r.name, r.industry,
+      r.indexes.map(function(k){ return IDX_LABEL[k]||k; }).join(" + "),
+      r.composite.toFixed(3), grade(r.composite), r.pct===null ? "" : ordinal(r.pct)];
+    sel.forEach(function(f){
+      var d = r.factors[f];
+      row.push(d ? d.score.toFixed(2) : "");
+      row.push(d ? fmtRaw(f,d.raw) : "");
+    });
+    row.push(r.missing.map(function(f){ return META[f].label; }).join("; "));
+    lines.push(row.map(csvCell).join(","));
+  });
+  /* BOM so Excel opens the UTF-8 text correctly; CRLF per the CSV convention. */
+  return "\uFEFF" + lines.join("\r\n");
+}
+function downloadCsv(){
+  if(!LAST_SHOWN.length || !DATA) return;
+  var blob = new Blob([buildCsv(LAST_SHOWN, LAST_SEL)], { type:"text/csv;charset=utf-8" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "skyrank-ratings-"+(DATA.asof||"snapshot")+".csv";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+document.addEventListener("click", function(e){
+  var b = e.target.closest ? e.target.closest("[data-download]") : null;
+  if(b){ downloadCsv(); }
+});
 function factorSummary(sel){
   return sel.map(function(f){return esc(META[f].label);}).join(", ");
 }
 function weightingLabel(){ return weighting==="equal" ? "Equal weight" : "Pillar weights"; }
 
 function showMessage(html){
+  LAST_SHOWN = [];
+  LAST_SEL = [];
   $("summary").innerHTML = "";
   $("results").innerHTML = '<div class="empty">'+html+'</div>';
 }
@@ -543,6 +592,8 @@ function renderSingle(stock, others, sel){
     showMessage("<strong>"+esc(stock.sym)+" has no data for the selected factors</strong> in this snapshot, so it cannot be ranked on them. Try adding more factors.");
     return;
   }
+  LAST_SHOWN = [row];
+  LAST_SEL = sel;
   var idxStats = row.indexes.map(function(k){
     var sub = rows.filter(function(r){ return r.indexes.indexOf(k)>-1; });
     var pos = 0;
@@ -580,6 +631,7 @@ function renderSingle(stock, others, sel){
     '<div class="frows">'+frows+'</div>'+
     '<div class="meta">'+exclText(row)+'</div>'+
     (others.length ? '<div class="meta">Also matching your search: <strong>'+others.map(function(s){return esc(s.sym);}).join(", ")+'</strong> \u2014 showing '+esc(row.sym)+'. Refine the name or type an exact ticker to pick a different one.</div>' : '')+
+    '<div class="dlbar"><button type="button" data-download="1">Download this result (.csv)</button><span class="hint">Downloads this stock\u2019s row as a spreadsheet that opens in Excel.</span></div>'+
     '</div>';
 }
 
@@ -588,6 +640,8 @@ function renderUniverse(poolDesc, pool, sel){
   var rows = compute(pool, sel);
   LAST_ROWS = rows;
   var shown = rows.slice(0, Math.min(showTop, rows.length));
+  LAST_SHOWN = shown;
+  LAST_SEL = sel;
   $("summary").innerHTML =
     '<span class="big">'+rows.length+' stocks ranked</span>'+
     '<span>in <strong>'+esc(poolDesc)+'</strong></span>'+
@@ -638,7 +692,8 @@ function renderUniverse(poolDesc, pool, sel){
   $("results").innerHTML =
     '<div class="table-wrap"><table><thead>'+th+'</thead><tbody>'+tb+'</tbody></table></div>'+
     '<div class="cards">'+cards+'</div>'+
-    (rows.length>shown.length ? '<p style="margin-top:10px;color:var(--muted);font-size:13.5px">Showing the top '+shown.length+' of '+rows.length+'. Raise \u201CShow the top\u201D in step 3 and press Rank to see more.</p>' : '');
+    (rows.length>shown.length ? '<p style="margin-top:10px;color:var(--muted);font-size:13.5px">Showing the top '+shown.length+' of '+rows.length+'. Raise \u201CShow the top\u201D in step 3 and press Rank to see more.</p>' : '')+
+    '<div class="dlbar"><button type="button" data-download="1">Download these results (.csv)</button><span class="hint">Downloads the '+shown.length+' rows shown above, as a spreadsheet that opens in Excel.</span></div>';
 }
 
 /* ---------- the Rank button ---------- */
