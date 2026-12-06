@@ -189,7 +189,7 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
     <strong>Rank</strong>. Every factor is scored <strong>0&ndash;5, where 0 is most attractive</strong>, using the SkyRank v2
     absolute-rating method (US Pat. 7,536,333). If a stock is missing a selected factor, it is scored on the factors
     it has &mdash; no penalty &mdash; and the results name what was excluded.</p>
-    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.5</span>
+    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.6</span>
   </header>
   <p class="disclaimer">For research and education only &mdash; not investment advice.</p>
 
@@ -571,21 +571,32 @@ function updateWNote(){
     : "Pillar weights \u2014 Quality 20% \u00B7 Growth 20% \u00B7 Estimate momentum 20% \u00B7 Valuation 15% \u00B7 Balance sheet 10% \u00B7 Price momentum 15% \u2014 split equally among each pillar\u2019s selected factors, then renormalized. Estimate momentum has no factors in this version, so its weight is redistributed.";
 }
 
-/* ---------- single-stock lookup ---------- */
+/* ---------- single-stock lookup ----------
+   Match priority: exact ticker, then exact company name, then a strong
+   partial match (ticker contains it, or the name starts with it, or it
+   starts a word in the name — "tesla" finds Tesla, "ford" finds Ford).
+   A query that only appears buried mid-word in a name ("rly" inside
+   "Kimbe-rly") is NOT auto-ranked: it comes back as a suggestion
+   instead, so a typo or an out-of-universe ticker never silently
+   returns the wrong company. */
 function resolveStock(q){
   q = q.trim();
-  if(!q) return { stock:null, others:[] };
+  if(!q) return { stock:null, others:[], suggest:[] };
   if(q.indexOf(" \u2014 ")>-1) q = q.split(" \u2014 ")[0].trim();
   var up = q.toUpperCase(), ql = q.toLowerCase();
   var exact = DATA.stocks.filter(function(s){ return s.sym.toUpperCase()===up; });
-  if(exact.length) return { stock:exact[0], others:[] };
+  if(exact.length) return { stock:exact[0], others:[], suggest:[] };
   var byName = DATA.stocks.filter(function(s){ return s.name.toLowerCase()===ql; });
-  if(byName.length) return { stock:byName[0], others:[] };
-  var sub = DATA.stocks.filter(function(s){
-    return s.name.toLowerCase().indexOf(ql)>-1 || s.sym.toLowerCase().indexOf(ql)>-1;
+  if(byName.length) return { stock:byName[0], others:[], suggest:[] };
+  var strong = [], weak = [];
+  DATA.stocks.forEach(function(s){
+    var sym = s.sym.toLowerCase(), name = s.name.toLowerCase();
+    if(sym.indexOf(ql)>-1 || name.indexOf(ql)===0 || name.indexOf(" "+ql)>-1 || name.indexOf("-"+ql)>-1) strong.push(s);
+    else if(name.indexOf(ql)>-1) weak.push(s);
   });
-  if(!sub.length) return { stock:null, others:[] };
-  return { stock:sub[0], others:sub.slice(1) };
+  if(strong.length) return { stock:strong[0], others:strong.slice(1), suggest:weak };
+  if(weak.length) return { stock:null, others:[], suggest:weak };
+  return { stock:null, others:[], suggest:[] };
 }
 
 function renderSingle(stock, others, sel){
@@ -720,7 +731,12 @@ function doRank(){
     }
     var res = resolveStock(q);
     if(!res.stock){
-      showMessage("<strong>No match for \u201C"+esc(q.trim())+"\u201D.</strong><br>No ticker or company name matches it in the S&amp;P 500 + Nasdaq 100 snapshot.");
+      var msg = "<strong>No match for \u201C"+esc(q.trim())+"\u201D.</strong><br>No ticker or company name matches it in the S&amp;P 500 + Nasdaq 100 snapshot.";
+      if(res.suggest.length){
+        var s0 = res.suggest[0];
+        msg += "<br>Closest match: <strong>"+esc(s0.sym)+" \u2014 "+esc(s0.name)+"</strong>. Type that ticker to rank it.";
+      }
+      showMessage(msg);
       setStatus("No match found \u2014 check the name or ticker and press Rank again.", false);
       return;
     }
