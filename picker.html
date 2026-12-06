@@ -185,11 +185,11 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
   <header class="top">
     <h1>SkyRank Company Ratings</h1>
     <p class="sub">Two ways to rank: look up <strong>one stock</strong> by name or ticker, or rank the whole
-    <strong>Nasdaq 100</strong> and/or <strong>S&amp;P 500</strong>. Pick your factors, choose a weighting, then press
+    <strong>Nasdaq 100</strong>, <strong>S&amp;P 500</strong> and/or <strong>Russell 1000</strong>. Pick your factors, choose a weighting, then press
     <strong>Rank</strong>. Every factor is scored <strong>0&ndash;5, where 0 is most attractive</strong>, using the SkyRank v2
     absolute-rating method (US Pat. 7,536,333). If a stock is missing a selected factor, it is scored on the factors
     it has &mdash; no penalty &mdash; and the results name what was excluded.</p>
-    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.6</span>
+    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.7</span>
   </header>
   <p class="disclaimer">For research and education only &mdash; not investment advice.</p>
 
@@ -201,16 +201,17 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
       <div class="opt" id="opt-single">
         <label class="opt-head"><input type="radio" name="mode" id="mode-single" value="single" />
           <span>Rank one stock</span></label>
-        <p class="hint">Enter a ticker symbol or company name. The stock is ranked against all <span id="universe-count">518</span> stocks in the snapshot on your selected factors.</p>
+        <p class="hint">Enter a ticker symbol or company name. The stock is ranked against all <span id="universe-count">1035</span> stocks in the snapshot on your selected factors.</p>
         <input type="text" id="stock-q" list="stock-list" placeholder="e.g. AAPL or Apple" autocomplete="off" disabled />
         <datalist id="stock-list"></datalist>
       </div>
       <div class="opt active" id="opt-universe">
         <label class="opt-head"><input type="radio" name="mode" id="mode-universe" value="universe" checked />
           <span>Rank an index</span></label>
-        <p class="hint">Rank every stock in the index or indexes you check &mdash; check one or both.</p>
+        <p class="hint">Rank every stock in the index or indexes you check &mdash; check one, two, or all three.</p>
         <label class="checkline"><input type="checkbox" id="idx-ndx" checked /> Nasdaq 100 <span class="cnt" id="cnt-ndx"></span></label>
         <label class="checkline"><input type="checkbox" id="idx-spx" checked /> S&amp;P 500 <span class="cnt" id="cnt-spx"></span></label>
+        <label class="checkline"><input type="checkbox" id="idx-r1000" checked /> Russell 1000 <span class="cnt" id="cnt-r1000"></span></label>
         <p class="idx-note" id="idx-note"></p>
       </div>
     </div>
@@ -306,11 +307,10 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
 
 <script>
 var DATA = null;
-var OVERLAP_N = 0;
 var FACTORS = [];
 var META = {};
 var PILLAR_ORDER = ["Quality","Growth","Estimate momentum","Valuation","Balance sheet","Price momentum"];
-var IDX_LABEL = { NDX100: "Nasdaq 100", SP500: "S&P 500" };
+var IDX_LABEL = { NDX100: "Nasdaq 100", SP500: "S&P 500", R1000: "Russell 1000" };
 var selected = {};
 var weighting = "equal";
 var mode = "universe";
@@ -731,7 +731,7 @@ function doRank(){
     }
     var res = resolveStock(q);
     if(!res.stock){
-      var msg = "<strong>No match for \u201C"+esc(q.trim())+"\u201D.</strong><br>No ticker or company name matches it in the S&amp;P 500 + Nasdaq 100 snapshot.";
+      var msg = "<strong>No match for \u201C"+esc(q.trim())+"\u201D.</strong><br>No ticker or company name matches it in the S&amp;P 500 + Nasdaq 100 + Russell 1000 snapshot.";
       if(res.suggest.length){
         var s0 = res.suggest[0];
         msg += "<br>Closest match: <strong>"+esc(s0.sym)+" \u2014 "+esc(s0.name)+"</strong>. Type that ticker to rank it.";
@@ -742,15 +742,16 @@ function doRank(){
     }
     renderSingle(res.stock, res.others, sel);
   } else {
-    var ndx = $("idx-ndx").checked, spx = $("idx-spx").checked;
-    if(!ndx && !spx){
-      showMessage("<strong>No index checked.</strong><br>Check Nasdaq 100, S&amp;P 500, or both in step 1, then press Rank.");
+    var ndx = $("idx-ndx").checked, spx = $("idx-spx").checked, r1000 = $("idx-r1000").checked;
+    if(!ndx && !spx && !r1000){
+      showMessage("<strong>No index checked.</strong><br>Check Nasdaq 100, S&amp;P 500, or Russell 1000 in step 1, then press Rank.");
       setStatus("Check at least one index in step 1, then press Rank.", false);
       return;
     }
     var keys = [];
     if(ndx) keys.push("NDX100");
     if(spx) keys.push("SP500");
+    if(r1000) keys.push("R1000");
     var pool = DATA.stocks.filter(function(st){
       return keys.some(function(k){ return inIndex(st,k); });
     });
@@ -763,13 +764,14 @@ function doRank(){
 
 /* ---------- mode & index controls ---------- */
 function updateIdxNote(){
-  var ndx = $("idx-ndx").checked, spx = $("idx-spx").checked;
+  var ndx = $("idx-ndx").checked, spx = $("idx-spx").checked, r1000 = $("idx-r1000").checked;
   var keys = [];
   if(ndx) keys.push("NDX100");
   if(spx) keys.push("SP500");
+  if(r1000) keys.push("R1000");
   var n = DATA.stocks.filter(function(st){ return keys.some(function(k){ return inIndex(st,k); }); }).length;
   $("idx-note").textContent = keys.length
-    ? "Universe with this selection: "+n+" stocks"+(ndx && spx ? " ("+OVERLAP_N+" stocks are in both indexes and are counted once)." : ".")
+    ? "Universe with this selection: "+n+" stocks"+(keys.length>1 ? " (stocks in more than one index are counted once)." : ".")
     : "Check at least one index to rank it.";
 }
 function setMode(m){
@@ -782,6 +784,7 @@ function setMode(m){
   $("stock-q").disabled = !single;
   $("idx-ndx").disabled = single;
   $("idx-spx").disabled = single;
+  $("idx-r1000").disabled = single;
   document.querySelectorAll("#top-seg button").forEach(function(b){ b.disabled = single; });
   if(single) $("stock-q").focus();
   markDirty();
@@ -791,6 +794,7 @@ $("mode-universe").addEventListener("change", function(){ setMode("universe"); }
 $("stock-q").addEventListener("input", markDirty);
 $("idx-ndx").addEventListener("change", function(){ updateIdxNote(); markDirty(); });
 $("idx-spx").addEventListener("change", function(){ updateIdxNote(); markDirty(); });
+$("idx-r1000").addEventListener("change", function(){ updateIdxNote(); markDirty(); });
 
 /* ---------- factor picker (grouped by pillar) ---------- */
 function buildFromData(){
@@ -825,8 +829,10 @@ function buildFromData(){
   }).join("");
   var nNdx = DATA.stocks.filter(function(s){ return inIndex(s,"NDX100"); }).length;
   var nSpx = DATA.stocks.filter(function(s){ return inIndex(s,"SP500"); }).length;
+  var nR1000 = DATA.stocks.filter(function(s){ return inIndex(s,"R1000"); }).length;
   $("cnt-ndx").textContent = "\u00B7 "+nNdx+" stocks";
   $("cnt-spx").textContent = "\u00B7 "+nSpx+" stocks";
+  $("cnt-r1000").textContent = "\u00B7 "+nR1000+" stocks";
 }
 
 /* ---------- weighting & top-N ---------- */
@@ -878,7 +884,6 @@ function initData(d){
   FACTORS = ["opMargin","fcfMargin","netMarginChg","fwdRevGrowth","peg","fcfYield","ndEbitda","mom12"].filter(function(f){ return DATA.factors_available.indexOf(f)>-1; });
   META = DATA.factor_meta;
   FACTORS.forEach(function(f){ selected[f]=true; });
-  OVERLAP_N = DATA.stocks.filter(function(s){ return inIndex(s,"NDX100") && inIndex(s,"SP500"); }).length;
   $("asof-label").textContent = "Data as of "+fmtAsOf(DATA.asof)+" \u2014 snapshot, not live prices";
   $("universe-count").textContent = DATA.stocks.length;
   buildFromData();
