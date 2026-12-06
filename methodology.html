@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>How SkyRank Ratings Work — SkyRank Company Ratings</title>
+<style>
+:root{
+  --bg:#f4f6f4; --surface:#ffffff; --surface2:#eef1ee; --ink:#16211c; --muted:#5b6a62;
+  --line:#d8ded9; --accent:#0c6b4e; --accent-ink:#ffffff; --accent-soft:#e2f0e9;
+  --shadow:0 1px 3px rgba(20,35,28,.08);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0f1412; --surface:#171e1a; --surface2:#1e2722; --ink:#e9f0ec; --muted:#9db0a5;
+    --line:#2c3831; --accent:#2fae82; --accent-ink:#08130e; --accent-soft:#17362a;
+    --shadow:0 1px 3px rgba(0,0,0,.4);
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  font-size:16px;line-height:1.6}
+.wrap{max-width:760px;margin:0 auto;padding:20px 16px 48px}
+header.top{padding:6px 0 14px;border-bottom:2px solid var(--ink)}
+header.top .top-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+header.top h1{font-size:clamp(24px,4.5vw,32px);line-height:1.1;margin:0 0 6px;letter-spacing:-.02em;font-weight:800}
+header.top .back-link{font-size:14px;font-weight:700;color:var(--accent);text-decoration:none;white-space:nowrap;padding-top:8px}
+header.top .back-link:hover{text-decoration:underline}
+.disclaimer{font-size:12px;line-height:1.4;color:var(--muted);text-align:center;margin:12px 0 0}
+.disclaimer-bottom{margin-top:22px}
+h2{font-size:19px;margin:26px 0 6px;font-weight:750}
+p{margin:0 0 12px}
+a{color:var(--accent)}
+ul{margin:0 0 12px;padding-left:22px}
+li{margin-bottom:4px}
+.snapshot{display:inline-block;margin-top:10px;font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+  background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:5px 11px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="top-row">
+      <h1>How SkyRank ratings work</h1>
+      <a class="back-link" href="picker.html">&larr; Back to the ratings</a>
+    </div>
+  </header>
+  <p class="disclaimer">For research and education only &mdash; not investment advice.</p>
+
+  <p style="margin-top:16px">SkyRank is a multi-factor rating system. It was patented as a system of hedge fund ratings in U.S. Patent 7,536,333, granted May 19, 2009 to Joseph Hy Omansky, and is now applied to public stocks in SkyRank Company Ratings.</p>
+
+  <h2>Pivot points and line segments</h2>
+  <p>Each factor gets its own axis with a set of pivot points &mdash; (x, y) pairs chosen to mark what counts as attractive or unattractive for that factor. For example, on the PEG axis the pivots run from (0.5, 0), the most attractive, to (3.0, 5), the least. Neighboring pivots are joined by straight line segments, each segment a simple linear formula, and each pivot is the junction where two segments meet.</p>
+  <p>A stock&rsquo;s actual factor value is placed on its axis, and its score is read where it intersects the segment between its two neighboring pivots &mdash; straight linear interpolation. Values beyond the outer pivots take the end score, so every factor score is clamped to the same 0&ndash;5 scale, where 0 is most attractive and 5 is least. The pivot points are adjustable, so the system reflects the rater&rsquo;s judgment rather than a fixed black box.</p>
+
+  <h2>From factors to a composite</h2>
+  <p>Factors are averaged within six pillars &mdash; Quality (20%), Growth (20%), Estimate momentum (20%), Valuation (15%), Balance sheet (10%), and Price momentum (15%) &mdash; and the pillars are weighted into one composite. If a factor or pillar is missing for a stock, the weights renormalize over what is present, so nothing is penalized for missing data.</p>
+
+  <h2>Three ratings from one composite</h2>
+  <ul>
+    <li><strong>Absolute SkyRank:</strong> the composite itself, 0 to 5. Lower is more attractive.</li>
+    <li><strong>Lettered SkyRank:</strong> the composite in bands &mdash; A (0&ndash;1), B (&gt;1&ndash;2), C (&gt;2&ndash;3), D (&gt;3&ndash;4), E (&gt;4&ndash;5).</li>
+    <li><strong>Relative SkyRank:</strong> the composite as a percentile, 0&ndash;100%. In SkyRank Company Ratings, a stock&rsquo;s percentile is measured against peers in its own industry &mdash; the share of industry peers with a worse (higher) composite.</li>
+  </ul>
+
+  <h2>What the public tool scores</h2>
+  <p>SkyRank Company Ratings scores 1,035 stocks (S&amp;P 500, Nasdaq 100, and Russell 1000) on eight of the system&rsquo;s seventeen factors:</p>
+  <ul>
+    <li><strong>Quality:</strong> operating margin, free cash flow margin, net margin change vs. a year ago</li>
+    <li><strong>Growth:</strong> forward revenue growth</li>
+    <li><strong>Valuation:</strong> PEG ratio (trailing), free cash flow yield</li>
+    <li><strong>Balance sheet:</strong> net debt / EBITDA</li>
+    <li><strong>Price momentum:</strong> 12-month price momentum</li>
+  </ul>
+  <p>Data as of Dec 6, 2026, refreshed every Monday. <span class="snapshot">Version 1.8</span></p>
+
+  <p>Patent: <a href="https://patents.google.com/patent/US7536333B1/en">U.S. Patent 7,536,333 &mdash; System of hedge fund ratings</a></p>
+
+  <p class="disclaimer disclaimer-bottom">For research and education only &mdash; not investment advice.</p>
+</div>
+</body>
+</html>

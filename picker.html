@@ -32,6 +32,9 @@ body{margin:0;background:var(--bg);color:var(--ink);
 .wrap{max-width:1180px;margin:0 auto;padding:20px 16px 48px}
 header.top{padding:6px 0 14px;border-bottom:2px solid var(--ink)}
 header.top h1{font-size:clamp(24px,4.5vw,34px);line-height:1.1;margin:0 0 6px;letter-spacing:-.02em;font-weight:800}
+header.top .top-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+header.top .how-link{font-size:14px;font-weight:700;color:var(--accent);text-decoration:none;white-space:nowrap;padding-top:8px}
+header.top .how-link:hover{text-decoration:underline}
 header.top .sub{color:var(--muted);font-size:14.5px;margin:0;max-width:72ch}
 header.top .sub strong{color:var(--ink)}
 .snapshot{display:inline-block;margin-top:10px;font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
@@ -183,13 +186,16 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
 <body>
 <div class="wrap">
   <header class="top">
-    <h1>SkyRank Company Ratings</h1>
+    <div class="top-row">
+      <h1>SkyRank Company Ratings</h1>
+      <a class="how-link" href="methodology.html">How ratings work</a>
+    </div>
     <p class="sub">Two ways to rank: look up <strong>one stock</strong> by name or ticker, or rank the whole
     <strong>Nasdaq 100</strong>, <strong>S&amp;P 500</strong> and/or <strong>Russell 1000</strong>. Pick your factors, choose a weighting, then press
     <strong>Rank</strong>. Every factor is scored <strong>0&ndash;5, where 0 is most attractive</strong>, using the SkyRank v2
     absolute-rating method (US Pat. 7,536,333). If a stock is missing a selected factor, it is scored on the factors
     it has &mdash; no penalty &mdash; and the results name what was excluded.</p>
-    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.7</span>
+    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.8</span>
   </header>
   <p class="disclaimer">For research and education only &mdash; not investment advice.</p>
 
