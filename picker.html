@@ -189,7 +189,7 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
     <strong>Rank</strong>. Every factor is scored <strong>0&ndash;5, where 0 is most attractive</strong>, using the SkyRank v2
     absolute-rating method (US Pat. 7,536,333). If a stock is missing a selected factor, it is scored on the factors
     it has &mdash; no penalty &mdash; and the results name what was excluded.</p>
-    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.4</span>
+    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.5</span>
   </header>
   <p class="disclaimer">For research and education only &mdash; not investment advice.</p>
 
@@ -391,6 +391,11 @@ function idxChips(r){
 }
 function descLink(r){
   return '<button type="button" class="desc-link" data-desc="'+esc(r.sym)+'">Description</button>';
+}
+/* Price chart on Yahoo Finance (the app's data source) — opens in a new tab.
+   Yahoo uses BRK-B style symbols in URLs, so dots become hyphens. */
+function chartLink(r){
+  return '<a class="desc-link" href="https://finance.yahoo.com/quote/'+encodeURIComponent(r.sym.replace(/\./g,"-"))+'/chart" target="_blank" rel="noopener">Chart</a>';
 }
 /* ---------- company description popup ---------- */
 var descReturnFocus = null;
@@ -617,7 +622,7 @@ function renderSingle(stock, others, sel){
       '<div class="dticker mono">'+esc(row.sym)+'</div>'+
       '<div class="dname">'+esc(row.name)+'</div>'+
       '<div class="industry">'+esc(row.industry)+'</div>'+
-      '<div>'+descLink(row)+'</div>'+
+      '<div>'+descLink(row)+' &middot; '+chartLink(row)+'</div>'+
       '<div style="margin-top:8px">'+idxChips(row)+'</div></div>'+
       '<div style="text-align:right"><div class="comp mono" style="font-size:30px">'+row.composite.toFixed(3)+'</div>'+
       '<span class="grade g'+grade(row.composite)+'">'+grade(row.composite)+'</span>'+
@@ -659,7 +664,7 @@ function renderUniverse(poolDesc, pool, sel){
   var tb = shown.map(function(r){
     return '<tr><td class="num mono">'+r.rank+'</td>'+
       '<td class="ticker mono">'+esc(r.sym)+'</td>'+
-      '<td class="company">'+esc(r.name)+'<br>'+descLink(r)+'</td>'+
+      '<td class="company">'+esc(r.name)+'<br>'+descLink(r)+' &middot; '+chartLink(r)+'</td>'+
       '<td class="industry">'+esc(r.industry)+'</td>'+
       '<td>'+idxChips(r)+'</td>'+
       '<td class="num"><span class="comp mono">'+r.composite.toFixed(3)+'</span>'+
@@ -680,7 +685,7 @@ function renderUniverse(poolDesc, pool, sel){
       '<div class="ticker mono" style="font-size:18px">'+esc(r.sym)+'</div>'+
       '<div class="company">'+esc(r.name)+'</div>'+
       '<div class="industry">'+esc(r.industry)+'</div>'+
-      '<div>'+descLink(r)+'</div>'+
+      '<div>'+descLink(r)+' &middot; '+chartLink(r)+'</div>'+
       '<div style="margin-top:6px">'+idxChips(r)+'</div></div>'+
       '<div style="text-align:right"><div class="comp mono" style="font-size:22px">'+r.composite.toFixed(3)+'</div>'+
       '<span class="grade g'+grade(r.composite)+'">'+grade(r.composite)+'</span>'+
