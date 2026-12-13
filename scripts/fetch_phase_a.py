@@ -65,27 +65,15 @@ def fetch_symbol(sym, asof):
         return {"symbol": sym,
                 "_error": f"info failed: {type(last_exc).__name__}: {str(last_exc)[:120]}"
                           if last_exc else "info empty"}
-    # yfinance 1.8 overwrites trailingPegRatio from a timeseries call; when
-    # that call returns empty (transient, e.g. during a proxy slowdown),
-    # info carries None even for stocks that have one — observed Dec 6,
-    # 2026: AAPL/NVDA/UNH/AFRM all came back None while the rest of info
-    # was intact. A stock with trailing P/E and positive trailing EPS
-    # should have a trailing PEG, so retry those with a fresh Ticker;
-    # accept None otherwise (pre-revenue / negative-earnings names).
-    if info.get("trailingPegRatio") is None:
-        tep, teps = info.get("trailingPE"), info.get("trailingEps")
-        if tep is not None and teps is not None and teps > 0:
-            for _ in range(2):
-                time.sleep(5)
-                try:
-                    info2 = yf.Ticker(sym).info
-                except Exception:
-                    continue
-                if info2:
-                    info = info2
-                    if info.get("trailingPegRatio") is not None:
-                        break
+    # PEG is computed in-house in build_data.py (trailing P/E divided by
+    # smoothed YoY net-income growth from fetch_netmargin.py). Yahoo
+    # stopped serving trailingPegRatio in Dec 2026 (2/1,038 names retained
+    # it in the Dec 8 snapshot), and its pegRatio field was redefined in
+    # late Nov 2026, so neither Yahoo field is used. trailingPegRatio is
+    # still recorded when present, for diagnostics only — no retries.
     out["trailingPegRatio"] = info.get("trailingPegRatio")
+    out["trailingPE"] = info.get("trailingPE")
+    out["trailingEps"] = info.get("trailingEps")
     out["grossMargin"] = info.get("grossMargins")
     out["opMargin"] = info.get("operatingMargins")
     out["netMargin"] = info.get("profitMargins")

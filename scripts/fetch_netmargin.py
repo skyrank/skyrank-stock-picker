@@ -29,7 +29,11 @@ DEF = ("12-factor model. YoY change in net margin, pp, smoothed: aggregate up to
 
 
 def rev_row(idx):
-    for cand in ("Total Revenue", "TotalRevenue"):
+    # yfinance 1.8 / Yahoo renamed the revenue row to OperatingRevenue
+    # (Dec 2026); the old names are kept for older statement formats.
+    # Missing this rename is what zeroed netMarginChg coverage in the
+    # Dec 8, 2026 snapshot (0/1,038).
+    for cand in ("OperatingRevenue", "Total Revenue", "TotalRevenue"):
         if cand in idx:
             return cand
     return None
@@ -55,7 +59,7 @@ def fetch_one(ticker_factory, sym):
     q = ticker_factory(sym).get_income_stmt(freq="quarterly")
     rr, nr = rev_row(q.index), ni_row(q.index)
     if not rr or not nr or q.shape[1] < 5:
-        return {"chg_pp": None, "note": "insufficient quarterly data"}
+        return {"chg_pp": None, "eps_growth_pct": None, "note": "insufficient quarterly data"}
     pairs = []
     for i in range(q.shape[1] - 4):
         c_now, c_ago = q.columns[i], q.columns[i + 4]
@@ -69,17 +73,26 @@ def fetch_one(ticker_factory, sym):
         if len(pairs) == 2:
             break
     if not pairs:
-        return {"chg_pp": None, "note": "no complete YoY quarter pair"}
+        return {"chg_pp": None, "eps_growth_pct": None, "note": "no complete YoY quarter pair"}
     rev_n = sum(p[2] for p in pairs); ni_n = sum(p[3] for p in pairs)
     rev_a = sum(p[4] for p in pairs); ni_a = sum(p[5] for p in pairs)
     m_now, m_ago = ni_n / rev_n, ni_a / rev_a
+    # Smoothed YoY net-income growth (%), same quarter pairs — the
+    # earnings-growth input for the in-house trailing PEG (build_data.py).
+    # Yahoo no longer serves trailingPegRatio or EPS history, so PEG is
+    # computed as trailing P/E / this growth rate. Growth from a
+    # non-positive base is meaningless -> None.
+    eps_growth_pct = None
+    if ni_a > 0 and ni_n > 0:
+        eps_growth_pct = round(100.0 * (ni_n / ni_a - 1), 2)
     if not (-0.50 <= m_now <= 0.75) or not (-0.50 <= m_ago <= 0.75):
-        return {"chg_pp": None,
+        return {"chg_pp": None, "eps_growth_pct": eps_growth_pct,
                 "note": (f"margin outside sane range (now {100*m_now:.1f}%, "
                          f"ago {100*m_ago:.1f}%) — factor skipped")}
     chg_pp = 100.0 * (m_now - m_ago)
     return {
         "chg_pp": round(chg_pp, 2),
+        "eps_growth_pct": eps_growth_pct,
         "pairs_used": len(pairs),
         "q_now": f"{str(pairs[-1][0])[:10]}..{str(pairs[0][0])[:10]}",
         "q_ago": f"{str(pairs[-1][1])[:10]}..{str(pairs[0][1])[:10]}",
@@ -120,7 +133,7 @@ def main():
                     if attempt < 2:
                         time.sleep(5 * (attempt + 1))
                         continue
-                    done[sym] = {"chg_pp": None,
+                    done[sym] = {"chg_pp": None, "eps_growth_pct": None,
                                  "note": f"error: {type(e).__name__}: {str(e)[:120]}"}
                     break
             if len(done) % 50 == 0 or len(done) == len(symbols):

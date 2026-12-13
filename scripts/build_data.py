@@ -56,7 +56,7 @@ FACTOR_META = {
     'fwdRevGrowth': {"label": "Forward revenue growth", "pillar": "Growth", "units": "%",
                      "def": "Analysts' expected revenue growth for the coming year. Higher is better."},
     'peg':          {"label": "PEG ratio", "pillar": "Valuation", "units": "x",
-                     "def": "Trailing price/earnings divided by trailing earnings growth (Yahoo trailing PEG). Lower is better."},
+                     "def": "Trailing price/earnings divided by trailing earnings growth (smoothed year-over-year net income growth), computed by SkyRank. Lower is better."},
     'fcfYield':     {"label": "Free cash flow yield", "pillar": "Valuation", "units": "%",
                      "def": "Free cash flow / market value. Higher is better."},
     'ndEbitda':     {"label": "Net debt / EBITDA", "pillar": "Balance sheet", "units": "x",
@@ -148,7 +148,19 @@ def main():
             if y is not None:
                 f[name] = {"raw": round(x, rnd), "score": round(y, 3)}
 
-        put("peg", r.get("trailingPegRatio"))
+        # In-house trailing PEG (Dec 13, 2026): trailing P/E divided by
+        # smoothed YoY net-income growth % (fetch_netmargin.py). Yahoo
+        # stopped serving trailingPegRatio and redefined pegRatio, so
+        # neither field is used. Guards: positive P/E and trailing EPS;
+        # growth below 2% (incl. negative) -> PEG missing (tiny/negative
+        # denominator); raw PEG capped at 10 (anchors already score
+        # >=3.0 as 5, so the cap only bounds the displayed raw value).
+        peg = None
+        tpe, teps = r.get("trailingPE"), r.get("trailingEps")
+        growth = (nmc.get(sym) or {}).get("eps_growth_pct")
+        if tpe and tpe > 0 and teps and teps > 0 and growth is not None and growth >= 2:
+            peg = min(tpe / growth, 10.0)
+        put("peg", peg)
         put("opMargin", pct(r.get("opMargin")) if r.get("totalRevenue") is not None else None, 1)
         put("netMarginChg", (nmc.get(sym) or {}).get("chg_pp"))
         put("fwdRevGrowth", pct(r.get("fwdRevGrowth")), 1)
@@ -234,10 +246,13 @@ def main():
         "notes": [
             f"Snapshot as of {date_str} — prices and fundamentals are as of the "
             f"latest available close, not live.",
-            "PEG is Yahoo's trailing PEG (trailing P/E divided by trailing "
-            "earnings growth) — the same series the PEG Ratio Tracker "
-            "switched to on Dec 1, 2026, after Yahoo redefined pegRatio. "
-            "It is continuous with the Nov 13, 2026 snapshot's PEG values.",
+            "PEG is computed by SkyRank as trailing P/E divided by smoothed "
+            "year-over-year net income growth (up to the 2 most recent "
+            "complete YoY quarter pairs). Yahoo stopped publishing its "
+            "trailing PEG in Dec 2026, so PEG values from Dec 2026 onward "
+            "are not directly comparable with earlier snapshots. PEG is "
+            "shown only when earnings growth is at least 2%; raw values "
+            "are capped at 10.",
             "FCF-based factors and net debt/EBITDA are not computed for banks (free cash flow "
             "is not meaningful for them); FCF yield is also not computed for TSM.",
             "Sector percentile ranks a stock's composite against peers in the same industry.",
