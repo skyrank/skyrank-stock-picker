@@ -59,6 +59,13 @@ section.panel .hint{color:var(--muted);font-size:13.5px;margin:0 0 12px}
 .checkline input{width:20px;height:20px;margin:0;accent-color:var(--accent);flex:none}
 .checkline .cnt{color:var(--muted);font-weight:500;font-size:13px}
 .idx-note{color:var(--muted);font-size:13px;margin:4px 0 0}
+/* sector filter (inside Rank an index) */
+.sectors{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}
+.sectors h3{font-size:12.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:0 0 4px;font-weight:700}
+.sectors .hint{margin:0 0 6px}
+.sector-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0 14px}
+.sector-grid .checkline{min-height:38px;font-size:14.5px}
+.checkline.all-sectors{font-weight:750}
 /* step 2: factors */
 .pillars{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
 .pillar h3{font-size:12.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:0 0 8px;font-weight:700}
@@ -195,7 +202,7 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
     <strong>Rank</strong>. Every factor is scored <strong>0&ndash;5, where 0 is most attractive</strong>, using the SkyRank v2
     absolute-rating method (US Pat. 7,536,333). If a stock is missing a selected factor, it is scored on the factors
     it has &mdash; no penalty &mdash; and the results name what was excluded.</p>
-    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.9</span>
+    <span class="snapshot" id="asof-label">Loading ratings&hellip;</span><span class="snapshot ver">Version 1.10</span>
   </header>
   <p class="disclaimer">For research and education only &mdash; not investment advice.</p>
 
@@ -219,6 +226,13 @@ summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-weig
         <label class="checkline"><input type="checkbox" id="idx-spx" checked /> S&amp;P 500 <span class="cnt" id="cnt-spx"></span></label>
         <label class="checkline"><input type="checkbox" id="idx-r1000" checked /> Russell 1000 <span class="cnt" id="cnt-r1000"></span></label>
         <p class="idx-note" id="idx-note"></p>
+        <div class="sectors" id="sectors" hidden>
+          <h3>Sectors to include</h3>
+          <p class="hint">Rank all sectors, or check any combination &mdash; uncheck Technology, for example, to rank the top non-technology stocks.</p>
+          <label class="checkline all-sectors"><input type="checkbox" id="sec-all" checked /> All sectors</label>
+          <div class="sector-grid" id="sector-grid"></div>
+          <p class="idx-note" id="sec-note"></p>
+        </div>
       </div>
     </div>
   </section>
@@ -317,6 +331,13 @@ var FACTORS = [];
 var META = {};
 var PILLAR_ORDER = ["Quality","Growth","Estimate momentum","Valuation","Balance sheet","Price momentum"];
 var IDX_LABEL = { NDX100: "Nasdaq 100", SP500: "S&P 500", R1000: "Russell 1000" };
+/* Yahoo Finance primary sectors (v1.10 sector filter) */
+var SECTORS = ["Technology","Healthcare","Financial Services","Consumer Cyclical",
+  "Communication Services","Industrials","Consumer Defensive","Energy",
+  "Basic Materials","Real Estate","Utilities"];
+var sectorSel = {};        /* sector name -> checked */
+var sectorsAvailable = false;  /* false if data.json carries no sector field */
+SECTORS.forEach(function(s){ sectorSel[s] = true; });
 var selected = {};
 var weighting = "equal";
 var mode = "universe";
@@ -363,7 +384,7 @@ function compute(pool, sel){
       else missing.push(f);
     });
     if(!den) return null;
-    return { sym:st.sym, name:st.name, industry:st.industry, description:st.description||null, factors:st.factors, indexes:st.indexes||[],
+    return { sym:st.sym, name:st.name, industry:st.industry, sector:st.sector||null, description:st.description||null, factors:st.factors, indexes:st.indexes||[],
              composite:num/den, used:used, missing:missing };
   }).filter(Boolean);
   rows.sort(function(a,b){ return a.composite-b.composite || (a.sym<b.sym?-1:1); });
@@ -513,12 +534,12 @@ function csvCell(v){
   return s;
 }
 function buildCsv(rows, sel){
-  var head = ["Rank","Ticker","Company","Industry","Index","Composite","Grade","Industry percentile"];
+  var head = ["Rank","Ticker","Company","Industry","Sector","Index","Composite","Grade","Industry percentile"];
   sel.forEach(function(f){ head.push(META[f].label+" (score)"); head.push(META[f].label+" (value)"); });
   head.push("Excluded factors (no data)");
   var lines = [head.map(csvCell).join(",")];
   rows.forEach(function(r){
-    var row = [r.rank, r.sym, r.name, r.industry,
+    var row = [r.rank, r.sym, r.name, r.industry, r.sector || "",
       r.indexes.map(function(k){ return IDX_LABEL[k]||k; }).join(" + "),
       r.composite.toFixed(3), grade(r.composite), r.pct===null ? "" : ordinal(r.pct)];
     sel.forEach(function(f){
@@ -657,8 +678,26 @@ function renderSingle(stock, others, sel){
     '</div>';
 }
 
+/* ---------- sector filter helpers ---------- */
+function selectedSectors(){ return SECTORS.filter(function(s){ return sectorSel[s]; }); }
+function allSectorsSelected(){ return selectedSectors().length === SECTORS.length; }
+/* Human summary of the sector selection, or "" when all sectors are in. */
+function sectorDesc(){
+  if(!sectorsAvailable || allSectorsSelected()) return "";
+  var inc = selectedSectors();
+  var exc = SECTORS.filter(function(s){ return !sectorSel[s]; });
+  if(exc.length && exc.length < inc.length)
+    return "excluding "+exc.join(", ");
+  return inc.join(" + ")+" only";
+}
+function stockInSectors(st){
+  if(!sectorsAvailable) return true;
+  if(allSectorsSelected()) return true;   /* Unknown-sector names included only here */
+  return !!(st.sector && sectorSel[st.sector]);
+}
+
 /* ---------- index ranking ---------- */
-function renderUniverse(poolDesc, pool, sel){
+function renderUniverse(poolDesc, pool, sel, secDesc){
   var rows = compute(pool, sel);
   LAST_ROWS = rows;
   var shown = rows.slice(0, Math.min(showTop, rows.length));
@@ -666,7 +705,7 @@ function renderUniverse(poolDesc, pool, sel){
   LAST_SEL = sel;
   $("summary").innerHTML =
     '<span class="big">'+rows.length+' stocks ranked</span>'+
-    '<span>in <strong>'+esc(poolDesc)+'</strong></span>'+
+    '<span>in <strong>'+esc(poolDesc)+(secDesc ? ", "+esc(secDesc) : "")+'</strong></span>'+
     '<span>on <strong>'+factorSummary(sel)+'</strong></span>'+
     '<span>Weighting: <strong>'+weightingLabel()+'</strong></span>'+
     '<span>Showing the top <strong>'+shown.length+'</strong>. Lower composite = more attractive. Percentile is within the stock\u2019s industry.</span>';
@@ -682,7 +721,7 @@ function renderUniverse(poolDesc, pool, sel){
     return '<tr><td class="num mono">'+r.rank+'</td>'+
       '<td class="ticker mono">'+esc(r.sym)+'</td>'+
       '<td class="company">'+esc(r.name)+'<br>'+descLink(r)+' &middot; '+chartLink(r)+'</td>'+
-      '<td class="industry">'+esc(r.industry)+'</td>'+
+      '<td class="industry">'+esc(r.industry)+(r.sector ? '<br><span style="font-size:12px">'+esc(r.sector)+'</span>' : '')+'</td>'+
       '<td>'+idxChips(r)+'</td>'+
       '<td class="num"><span class="comp mono">'+r.composite.toFixed(3)+'</span>'+
         '<span class="scorebar"><i style="width:'+Math.round(r.composite/5*100)+'%;background:'+scoreColor(r.composite)+'"></i></span></td>'+
@@ -701,7 +740,7 @@ function renderUniverse(poolDesc, pool, sel){
       '<div class="rank">#'+r.rank+' of '+rows.length+'</div>'+
       '<div class="ticker mono" style="font-size:18px">'+esc(r.sym)+'</div>'+
       '<div class="company">'+esc(r.name)+'</div>'+
-      '<div class="industry">'+esc(r.industry)+'</div>'+
+      '<div class="industry">'+esc(r.industry)+(r.sector ? ' &middot; '+esc(r.sector) : '')+'</div>'+
       '<div>'+descLink(r)+' &middot; '+chartLink(r)+'</div>'+
       '<div style="margin-top:6px">'+idxChips(r)+'</div></div>'+
       '<div style="text-align:right"><div class="comp mono" style="font-size:22px">'+r.composite.toFixed(3)+'</div>'+
@@ -758,27 +797,88 @@ function doRank(){
     if(ndx) keys.push("NDX100");
     if(spx) keys.push("SP500");
     if(r1000) keys.push("R1000");
+    if(sectorsAvailable && !selectedSectors().length){
+      showMessage("<strong>No sector checked.</strong><br>Check All sectors, or at least one individual sector in step 1, then press Rank.");
+      setStatus("Check at least one sector in step 1, then press Rank.", false);
+      return;
+    }
     var pool = DATA.stocks.filter(function(st){
-      return keys.some(function(k){ return inIndex(st,k); });
+      return keys.some(function(k){ return inIndex(st,k); }) && stockInSectors(st);
     });
     var desc = keys.map(function(k){ return IDX_LABEL[k]; }).join(" + ");
-    renderUniverse(desc, pool, sel);
+    renderUniverse(desc, pool, sel, sectorDesc());
   }
   hasRanked = true;
   setStatus("Results are up to date. Change any option and press Rank again to re-rank.", false);
 }
 
 /* ---------- mode & index controls ---------- */
-function updateIdxNote(){
-  var ndx = $("idx-ndx").checked, spx = $("idx-spx").checked, r1000 = $("idx-r1000").checked;
+function checkedIndexKeys(){
   var keys = [];
-  if(ndx) keys.push("NDX100");
-  if(spx) keys.push("SP500");
-  if(r1000) keys.push("R1000");
-  var n = DATA.stocks.filter(function(st){ return keys.some(function(k){ return inIndex(st,k); }); }).length;
+  if($("idx-ndx").checked) keys.push("NDX100");
+  if($("idx-spx").checked) keys.push("SP500");
+  if($("idx-r1000").checked) keys.push("R1000");
+  return keys;
+}
+function updateIdxNote(){
+  var keys = checkedIndexKeys();
+  var pool = DATA.stocks.filter(function(st){ return keys.some(function(k){ return inIndex(st,k); }); });
   $("idx-note").textContent = keys.length
-    ? "Universe with this selection: "+n+" stocks"+(keys.length>1 ? " (stocks in more than one index are counted once)." : ".")
+    ? "Universe with this selection: "+pool.length+" stocks"+(keys.length>1 ? " (stocks in more than one index are counted once)." : ".")
     : "Check at least one index to rank it.";
+  updateSectorCounts(pool);
+}
+/* Sector counts reflect the currently checked indexes. */
+function updateSectorCounts(pool){
+  if(!sectorsAvailable) return;
+  if(!pool){
+    var keys = checkedIndexKeys();
+    pool = DATA.stocks.filter(function(st){ return keys.some(function(k){ return inIndex(st,k); }); });
+  }
+  SECTORS.forEach(function(s){
+    var el = $("cnt-sec-"+s.replace(/[^A-Za-z]/g,""));
+    if(el) el.textContent = "\u00B7 "+pool.filter(function(st){ return st.sector===s; }).length+" stocks";
+  });
+  var unknown = pool.filter(function(st){ return !st.sector || SECTORS.indexOf(st.sector)<0; }).length;
+  var filtered = pool.filter(stockInSectors).length;
+  var note = "";
+  if(!allSectorsSelected())
+    note = filtered+" of "+pool.length+" stocks in the selected sector(s).";
+  if(unknown)
+    note += (note ? " " : "")+unknown+" stock"+(unknown===1?"":"s")+" with no sector on file are included only under All sectors.";
+  $("sec-note").textContent = note;
+}
+function syncSectorChecks(){
+  SECTORS.forEach(function(s){
+    var el = $("sec-"+s.replace(/[^A-Za-z]/g,""));
+    if(el) el.checked = !!sectorSel[s];
+  });
+  $("sec-all").checked = allSectorsSelected();
+}
+function buildSectorFilter(){
+  sectorsAvailable = DATA.stocks.some(function(s){ return !!s.sector; });
+  if(!sectorsAvailable) return;   /* old snapshot: filter stays hidden, all-sector behavior */
+  var grid = $("sector-grid");
+  grid.innerHTML = SECTORS.map(function(s){
+    var id = s.replace(/[^A-Za-z]/g,"");
+    return '<label class="checkline"><input type="checkbox" id="sec-'+id+'" data-sector="'+esc(s)+'" checked /> '+esc(s)+' <span class="cnt" id="cnt-sec-'+id+'"></span></label>';
+  }).join("");
+  $("sectors").hidden = false;
+  grid.addEventListener("change", function(e){
+    var s = e.target.getAttribute("data-sector");
+    if(!s) return;
+    sectorSel[s] = e.target.checked;
+    syncSectorChecks();
+    updateSectorCounts();
+    markDirty();
+  });
+  $("sec-all").addEventListener("change", function(){
+    var on = $("sec-all").checked;
+    SECTORS.forEach(function(s){ sectorSel[s] = on; });
+    syncSectorChecks();
+    updateSectorCounts();
+    markDirty();
+  });
 }
 function setMode(m){
   mode = m;
@@ -791,6 +891,7 @@ function setMode(m){
   $("idx-ndx").disabled = single;
   $("idx-spx").disabled = single;
   $("idx-r1000").disabled = single;
+  document.querySelectorAll("#sectors input").forEach(function(c){ c.disabled = single; });
   document.querySelectorAll("#top-seg button").forEach(function(b){ b.disabled = single; });
   if(single) $("stock-q").focus();
   markDirty();
@@ -893,6 +994,7 @@ function initData(d){
   $("asof-label").textContent = "Data as of "+fmtAsOf(DATA.asof)+" \u2014 snapshot, not live prices";
   $("universe-count").textContent = DATA.stocks.length;
   buildFromData();
+  buildSectorFilter();
   updateSelCount();
   updateWNote();
   updateIdxNote();
