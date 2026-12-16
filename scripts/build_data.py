@@ -183,6 +183,7 @@ def main():
             indexes = [p for p in m["source"].split("+") if p]
         stocks.append({"sym": sym, "name": r.get("longName") or sym,
                        "industry": r.get("industry") or "Unknown",
+                       "sector": r.get("sector") or None,
                        "factors": f, "indexes": indexes})
 
     print(f"stocks kept: {len(stocks)} (missing industry: {missing_industry})", flush=True)
@@ -203,11 +204,21 @@ def main():
 
     # --- descriptions: reuse from previous data.json, fetch only new ones ---
     prev_desc = {}
+    prev_sector = {}
     if args.prev and os.path.exists(args.prev):
         prev = json.load(open(args.prev))
         prev_desc = {s["sym"]: s.get("description")
                      for s in prev.get("stocks", []) if s.get("description")}
+        prev_sector = {s["sym"]: s.get("sector")
+                       for s in prev.get("stocks", []) if s.get("sector")}
         print(f"reusing {len(prev_desc)} descriptions from {args.prev}", flush=True)
+    # sector: Yahoo primary sector (v1.10 filter); fall back to the
+    # previous snapshot's sector when Yahoo returns none this week
+    for s in stocks:
+        if not s.get("sector"):
+            s["sector"] = prev_sector.get(s["sym"])
+    n_sector = sum(1 for s in stocks if s.get("sector"))
+    print(f"sector coverage: {n_sector}/{len(stocks)}", flush=True)
     todo = [s["sym"] for s in stocks if not prev_desc.get(s["sym"])]
     if todo:
         print(f"fetching {len(todo)} new descriptions", flush=True)
@@ -256,6 +267,11 @@ def main():
             "FCF-based factors and net debt/EBITDA are not computed for banks (free cash flow "
             "is not meaningful for them); FCF yield is also not computed for TSM.",
             "Sector percentile ranks a stock's composite against peers in the same industry.",
+            "Each stock carries its Yahoo Finance primary sector (Technology, "
+            "Healthcare, Financial Services, Consumer Cyclical, Communication "
+            "Services, Industrials, Consumer Defensive, Energy, Basic Materials, "
+            "Real Estate, Utilities); index rankings can be filtered to any "
+            "combination of sectors.",
             f"Index membership (S&P 500 / Nasdaq 100 / Russell 1000) is as of the same "
             f"{date_str} snapshot; {n_overlap} stocks are in both the S&P 500 and "
             f"the Nasdaq 100, and {n_r1000_only} are in the Russell 1000 only.",

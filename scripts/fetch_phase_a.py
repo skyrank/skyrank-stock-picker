@@ -85,6 +85,7 @@ def fetch_symbol(sym, asof):
     out["marketCap"] = info.get("marketCap")
     out["longName"] = info.get("longName") or info.get("shortName")
     out["industry"] = info.get("industry")
+    out["sector"] = info.get("sector")
     out["country"] = info.get("country")
     # financialData forward growth estimates (same source the Nov 13 raw
     # pull read from earningsTrend +1y)
